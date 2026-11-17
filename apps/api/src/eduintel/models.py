@@ -1,0 +1,24 @@
+"""Import every ORM model so SQLAlchemy can resolve cross-module foreign keys.
+
+Entry points that do not import the API routers (worker, CLI, Alembic) import this.
+"""
+
+from eduintel.modules.audit.models import AuditLog
+from eduintel.modules.data_sources.models import DataContract, DataSource
+from eduintel.modules.datasets.models import Dataset, DatasetVersion
+from eduintel.modules.identity.models import RoleAssignment, User, UserSession
+from eduintel.modules.ingestion.models import ImportJob
+from eduintel.modules.organizations.models import Organization
+
+__all__ = [
+    "AuditLog",
+    "DataContract",
+    "DataSource",
+    "Dataset",
+    "DatasetVersion",
+    "ImportJob",
+    "Organization",
+    "RoleAssignment",
+    "User",
+    "UserSession",
+]

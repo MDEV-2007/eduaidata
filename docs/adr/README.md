@@ -14,3 +14,4 @@ Format: Context, Decision, Consequences. Status: Proposed | Accepted | Supersede
 | [0008](0008-batch-first-ingestion.md) | Batch file ingestion first, no Kafka | Proposed |
 | [0009](0009-frontend-stack.md) | Next.js + shadcn/ui + ECharts frontend | Proposed |
 | [0010](0010-job-queue.md) | Job queue: arq (asyncio, Redis) | Proposed |
+| [0011](0011-seaweedfs-object-store.md) | SeaweedFS as local S3-compatible store | Accepted |

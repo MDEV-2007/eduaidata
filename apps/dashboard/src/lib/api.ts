@@ -40,7 +40,11 @@ async function toError(response: Response): Promise<ApiError> {
 
 export async function api<T>(
   path: string,
-  init: { method?: string; body?: Json; query?: Record<string, string | number | undefined> } = {},
+  init: {
+    method?: string;
+    body?: Json | FormData;
+    query?: Record<string, string | number | undefined>;
+  } = {},
 ): Promise<T> {
   const url = new URL(`/api/v1${path}`, window.location.origin);
   for (const [key, value] of Object.entries(init.query ?? {})) {
@@ -50,8 +54,8 @@ export async function api<T>(
     fetch(url, {
       method: init.method ?? "GET",
       credentials: "same-origin",
-      headers: init.body ? { "Content-Type": "application/json" } : undefined,
-      body: init.body ? JSON.stringify(init.body) : undefined,
+      headers: init.body && !(init.body instanceof FormData) ? { "Content-Type": "application/json" } : undefined,
+      body: init.body instanceof FormData ? init.body : init.body ? JSON.stringify(init.body) : undefined,
     });
 
   let response = await request();

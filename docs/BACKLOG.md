@@ -60,4 +60,23 @@ below.
 | P1-F5 | MFA enrollment shows the secret as text only; add QR rendering |
 | P1-F6 | Dashboard has no automated component/E2E tests yet (Playwright) |
 
+## Phase 2 status (2026-11-17)
+
+P2-01 … P2-12 implemented. Exit criteria met on synthetic data: importing the same rows
+twice leaves silver unchanged (test), PII uploads load nothing (test), gold cells under
+k are suppressed (test), every synthetic row and dataset is flagged.
+
+### Phase 2 known issues / follow-ups
+
+| ID | Item |
+|----|------|
+| P2-F1 | Subject/topic/question dimensions (names) are not modelled yet; gold shows UUIDs |
+| P2-F2 | Parquet ingestion not implemented (ADR-0008 plans it for Phase 3) |
+| P2-F3 | Source deletion requests (DATA_GOVERNANCE section 5) not implemented |
+| P2-F4 | Gold is fully rebuilt per tenant on each import; make incremental when volumes grow |
+| P2-F5 | Discrimination index is uncorrected item-total correlation; IRT calibration is Phase 5 |
+| P2-F6 | Browser-side CSV record count counts lines (quoted newlines miscount); user can edit |
+| P2-F7 | SeaweedFS ignores lifecycle rules; upload expiry relies on the daily worker cron |
+| P2-F8 | Platform-wide gold (k >= 20) does not exist yet; only org-scoped gold (k = 10) |
+
 Phase 3+ is backlogged after Phase 2 exit.

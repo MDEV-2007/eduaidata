@@ -61,7 +61,9 @@ Row per answered item. Feeds IRT and question intelligence.
 |-------|------|-------|
 | `attempt_id` | UUID | P1 |
 | `question_id` | UUID | P1 |
-| `learner_pseudonym` | FixedString(64) | P3 |
+| `subject_id` | UUID | P0 |
+| `topic_id` | Nullable(UUID) | P0 |
+| `learner_pseudonym` | Nullable(String), 64 hex | P3 |
 | `is_correct` | Nullable(Bool) | P1 (null = unanswered) |
 | `response_time_ms` | UInt32 | P1 |
 | `response_date` | Date | P1 |
@@ -88,7 +90,7 @@ Aggregated; no learner key.
 | Field | Type |
 |-------|------|
 | `subject_id`, `grade_level`, `assessment_period` (Date, month) | |
-| `sample_size` | UInt32 |
+| `sample_size` | Nullable(UInt32) — attempts; null when suppressed |
 | `average_score`, `median_score` | Float32 |
 | `score_distribution` | Array(UInt32) — 10 buckets of normalized score |
 | `improvement_rate` | Nullable(Float32) — vs previous period, same cohort definition |

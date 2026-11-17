@@ -56,13 +56,13 @@ raw file after processing. This zone is out of scope until the legal gate is pas
 | `dashboard` | Next.js, TypeScript | Talks only to `api` |
 | `postgres` | PostgreSQL 16 | Metadata, auth, audit, job state |
 | `clickhouse` | ClickHouse | Analytical warehouse |
-| `minio` | S3-compatible | Uploaded files, ML artifacts, exports |
+| `objectstore` | SeaweedFS, S3 API (ADR-0011) | Quarantined uploads; later ML artifacts, exports |
 | `redis` | Redis | Job queue + rate limiting only (ADR-0006) |
 | `nginx` | Nginx | TLS, routing |
 
-Phase 1 runs `postgres`, `clickhouse`, `migrate` (one-shot Alembic + ClickHouse
-migrations), `api`, `dashboard`, `nginx`. `worker`, `scheduler`, `redis` and `minio` are
-added in Phase 2 with the import pipeline that uses them.
+Running today: `postgres`, `clickhouse`, `redis`, `objectstore`, `migrate` (one-shot
+Alembic + ClickHouse migrations), `api`, `worker` (arq; also runs the scheduled jobs, so
+there is no separate `scheduler`), `dashboard`, `nginx`.
 Prometheus, Grafana and Sentry are added in Phase 8 unless needed earlier.
 MLflow is added in Phase 5 only (ADR-0007).
 
@@ -114,6 +114,13 @@ receive → integrity → contract/schema → classify → privacy → quality
 - Files are processed in chunks (Polars lazy / PyArrow batches); never fully loaded into
   RAM.
 - A failed job never blocks other sources; failures are isolated per job.
+- Implemented as two streaming passes (`modules/ingestion/pipeline.py`): pass 1 validates
+  the whole file and loads nothing if it finds unknown fields, direct identifiers, a
+  record-count mismatch or more than `EI_IMPORT_MAX_REJECT_RATIO` bad rows; pass 2
+  re-validates chunk by chunk and loads accepted rows into bronze, then
+  `INSERT … SELECT` promotes the job's rows to silver.
+- Gold is rebuilt per (organization, is_synthetic) under a PostgreSQL advisory lock, so
+  concurrent imports of one tenant serialize only at that step.
 
 ## 6. Multi-tenancy
 

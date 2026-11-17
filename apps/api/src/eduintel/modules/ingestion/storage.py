@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 import shutil
 from pathlib import Path
@@ -15,6 +16,7 @@ from minio.lifecycleconfig import Expiration, LifecycleConfig, Rule
 
 from eduintel.core.config import ObjectStoreKind, Settings
 
+logger = logging.getLogger(__name__)
 _KEY_RE = re.compile(r"^[a-z0-9][a-z0-9/._-]{1,250}$")
 
 
@@ -67,7 +69,8 @@ class S3ObjectStore:
         )
 
     def ensure_bucket(self) -> None:
-        """Create the bucket and an expiry rule: raw uploads live at most N days."""
+        """Create the bucket and, where supported, an expiry rule as a second line of
+        defense. The worker's ``mark_expired_files`` cron is the primary enforcement."""
         if not self.client.bucket_exists(self.bucket):
             self.client.make_bucket(self.bucket)
         rule = Rule(
@@ -76,7 +79,10 @@ class S3ObjectStore:
             rule_id="expire-quarantine",
             expiration=Expiration(days=self.retention_days),
         )
-        self.client.set_bucket_lifecycle(self.bucket, LifecycleConfig([rule]))
+        try:
+            self.client.set_bucket_lifecycle(self.bucket, LifecycleConfig([rule]))
+        except S3Error as exc:
+            logger.warning("bucket lifecycle not supported", extra={"code": exc.code})
 
     async def put_file(self, key: str, path: Path) -> None:
         await asyncio.to_thread(self.client.fput_object, self.bucket, _check_key(key), str(path))

@@ -9,6 +9,7 @@ import os
 import sys
 from pathlib import Path
 
+from eduintel import models as _models  # noqa: F401
 from eduintel import synthetic
 from eduintel.core.config import get_settings
 from eduintel.core.db import Database

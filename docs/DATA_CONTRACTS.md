@@ -55,14 +55,24 @@ fields:
     required: true
     class: P1
     destination: correct_count
-quality_rules:
-  - "correct_count + incorrect_count + unanswered_count = question_count"
-  - "completion_duration_s BETWEEN 0 AND 21600"
+quality_rules:                    # typed rules on destination columns; no free-form expressions
+  - {type: between, field: completion_duration_s, min: 1, max: 21600}
+  - {type: sum_equals, fields: [correct_count, incorrect_count, unanswered_count], equals: question_count}
 retention: silver_24m
 ```
 
 Unknown fields in a payload fail validation (no silent drop), so a source cannot
 accidentally start sending new personal data.
+
+Registration-time checks (`modules/data_sources/contract_spec.py`): every required
+canonical column is mapped; source types fit the destination; `natural_key` maps exactly
+to the dataset's natural key; no field is class `P4`; no field name looks like a direct
+identifier (name, phone, email, telegram, username, password, address, passport, PINFL,
+birth date, IP, device ID, photo …). Canonical constraints (ranges, enums, the attempt
+sum rule) always apply in addition to the contract's own.
+
+Activation: a contract for a real (non-synthetic) source must be approved by someone other
+than its author and must not have `legal_basis: pending`.
 
 ## 3. Payload envelope
 
@@ -98,6 +108,6 @@ their values.
 
 | Source | Contract | Version | Status |
 |--------|----------|---------|--------|
-| synthetic | assessment_attempts | 1.0.0 | Planned (Phase 2) |
-| synthetic | question_responses | 1.0.0 | Planned (Phase 2) |
+| synthetic | assessment_attempts | 1.0.0 | `data/contracts/synthetic/` |
+| synthetic | question_responses | 1.0.0 | `data/contracts/synthetic/` |
 | IlmIldizi | — | — | Discovery, see [ILMILDIZI_DISCOVERY.md](ILMILDIZI_DISCOVERY.md) |

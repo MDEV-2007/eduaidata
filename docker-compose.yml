@@ -1,5 +1,6 @@
-# Phase 1 stack. Worker, scheduler, Redis and MinIO are added in Phase 2 when the import
-# pipeline needs them (ADR-0006, ADR-0010). Only nginx publishes a host port.
+# Only nginx publishes a host port. Redis is the job queue only (ADR-0006, ADR-0010);
+# objectstore (SeaweedFS, S3 API) is the quarantine store for raw uploads; the worker
+# deletes them after EI_UPLOAD_RETENTION_DAYS.
 name: ${COMPOSE_PROJECT_NAME:-eduintel}
 
 x-api-env: &api-env
@@ -38,6 +39,39 @@ services:
       timeout: 5s
       retries: 30
 
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "exec redis-server --save '' --appendonly no --requirepass \"$$REDIS_PASSWORD\""]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  objectstore:
+    image: chrislusf/seaweedfs:3.97
+    restart: unless-stopped
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        printf '{"identities":[{"name":"eduintel","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}'
+        "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json &&
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json
+        -master.volumeSizeLimitMB=1024 -volume.max=0 -ip.bind=0.0.0.0
+    environment:
+      S3_ACCESS_KEY: ${EI_S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${EI_S3_SECRET_KEY}
+    volumes:
+      - objectstore_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   migrate:
     <<: *api-env
     build: { context: apps/api }
@@ -53,11 +87,23 @@ services:
     restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 10
+
+  worker:
+    <<: *api-env
+    build: { context: apps/api }
+    restart: unless-stopped
+    command: ["arq", "eduintel.worker.WorkerSettings"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
 
   dashboard:
     build:
@@ -87,3 +133,4 @@ services:
 volumes:
   postgres_data:
   clickhouse_data:
+  objectstore_data:

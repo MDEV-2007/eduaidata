@@ -12,15 +12,16 @@ deployment and configuration. IlmIldizi is the first source system, not a depend
 
 ## Status
 
-**Phase 1 — Infrastructure Foundation** is implemented: API (auth, MFA, RBAC,
-organizations, users, audit log), dashboard shell, PostgreSQL, ClickHouse layers, Docker
-Compose, CI. No data pipeline yet and no real data.
+**Phase 2 — Data Platform** is implemented on synthetic data: source registry,
+versioned data contracts, upload intake, a streaming validation and privacy pipeline,
+bronze/silver/gold ClickHouse layers with small-cell suppression, dataset versioning with
+lineage, and the dashboard pages for all of it. No real data has been imported.
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 0 | Discovery & architecture | Done (exit decisions open) |
-| 1 | Infrastructure foundation | Done, pending review |
-| 2 | Data platform (synthetic data) | Not started |
+| 1 | Infrastructure foundation | Done |
+| 2 | Data platform (synthetic data) | Done, pending review |
 | 3 | IlmIldizi integration | Blocked on legal/data-contract approval |
 | 4–8 | Analytics, AI, Research, API, Hardening | Not started |
 
@@ -30,12 +31,21 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
 ```bash
 cp .env.example .env            # then replace every CHANGE_ME
-docker compose up -d --build    # postgres, clickhouse, migrate, api, dashboard, nginx
+docker compose up -d --build    # postgres, clickhouse, redis, objectstore, migrate, api, worker, dashboard, nginx
 docker compose exec api eduintel create-superadmin --email you@example.com --name "Your Name"
 ```
 
 Open http://localhost:8080 (port from `HTTP_PORT`). The super admin must enroll TOTP MFA
 on first login before privileged permissions activate.
+
+Load synthetic data (clearly labelled, never real):
+
+```bash
+cd apps/api && uv run eduintel generate-synthetic --out ../../var/synthetic --learners 400
+```
+
+Then in the dashboard: Sources → register a source of type *Synthetic* → submit the two
+contracts from `data/contracts/synthetic/` and approve them → Ingestion → upload the files.
 
 API tests (needs the databases exposed by `docker-compose.dev.yml`):
 

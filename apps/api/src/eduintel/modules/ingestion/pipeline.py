@@ -18,7 +18,7 @@ import tempfile
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -89,10 +89,19 @@ def _sha256(path: Path) -> tuple[str, int]:
     return digest.hexdigest(), size
 
 
+STALE_PROCESSING = timedelta(hours=1)  # matches the worker job timeout
+
+
 async def _claim(deps: PipelineDeps, job_id: uuid.UUID) -> bool:
+    """Atomically move pending -> processing. A processing job is only re-claimed once it
+    is older than the worker timeout (its worker died); otherwise a duplicate is skipped."""
     async with deps.sessionmaker() as session:
         job = await session.get(ImportJob, job_id, with_for_update=True)
         if job is None or JobStatus(job.status) in TERMINAL_STATUSES:
+            return False
+        if job.status == JobStatus.PROCESSING.value and (
+            job.started_at is None or job.started_at > datetime.now(UTC) - STALE_PROCESSING
+        ):
             return False
         job.status = JobStatus.PROCESSING.value
         job.started_at = datetime.now(UTC)

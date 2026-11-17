@@ -7,6 +7,7 @@ from typing import Protocol
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
+from arq.constants import result_key_prefix
 
 PROCESS_IMPORT = "process_import"
 
@@ -23,8 +24,12 @@ class ArqJobQueue:
     async def enqueue_import(self, job_id: uuid.UUID) -> None:
         if self._pool is None:
             self._pool = await create_pool(self._settings)
-        # Deterministic arq job id: enqueueing the same import twice is a no-op.
-        await self._pool.enqueue_job(PROCESS_IMPORT, str(job_id), _job_id=f"import:{job_id}")
+        # Deterministic arq job id: enqueueing while the job is queued/running is a no-op.
+        # A finished arq result would also block it, so drop that first (PostgreSQL holds
+        # the real job state; the pipeline's claim step rejects duplicate runs).
+        arq_id = f"import:{job_id}"
+        await self._pool.delete(result_key_prefix + arq_id)
+        await self._pool.enqueue_job(PROCESS_IMPORT, str(job_id), _job_id=arq_id)
 
     async def close(self) -> None:
         if self._pool is not None:

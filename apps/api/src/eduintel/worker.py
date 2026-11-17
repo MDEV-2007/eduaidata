@@ -13,13 +13,14 @@ from typing import Any, ClassVar
 from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
+from eduintel import models as _models  # noqa: F401  (register all tables)
 from eduintel.core.config import get_settings
 from eduintel.core.db import Database
 from eduintel.core.logging import configure_logging
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
-from eduintel.modules.ingestion.pipeline import PipelineDeps, process_import
+from eduintel.modules.ingestion.pipeline import STALE_PROCESSING, PipelineDeps, process_import
 from eduintel.modules.ingestion.queue import PROCESS_IMPORT, ArqJobQueue
 from eduintel.modules.ingestion.storage import build_object_store
 from eduintel.modules.warehouse.gold import get_async_client
@@ -51,13 +52,21 @@ async def process_import_task(ctx: dict[str, Any], job_id: str) -> None:
 
 
 async def sweep_pending(ctx: dict[str, Any]) -> None:
-    """Re-enqueue jobs stuck in pending (e.g. API could not reach Redis)."""
-    cutoff = datetime.now(UTC) - timedelta(minutes=2)
+    """Re-enqueue jobs stuck in pending (API could not reach Redis) or in processing past
+    the timeout (worker died mid-run)."""
+    now = datetime.now(UTC)
     async with ctx["db"].sessionmaker() as session:
         ids = (
             await session.scalars(
                 select(ImportJob.id)
-                .where(ImportJob.status == JobStatus.PENDING.value, ImportJob.created_at < cutoff)
+                .where(
+                    or_(
+                        (ImportJob.status == JobStatus.PENDING.value)
+                        & (ImportJob.created_at < now - timedelta(minutes=2)),
+                        (ImportJob.status == JobStatus.PROCESSING.value)
+                        & (ImportJob.started_at < now - STALE_PROCESSING),
+                    )
+                )
                 .limit(100)
             )
         ).all()
@@ -97,3 +106,4 @@ class WorkerSettings:
     job_timeout = 3600
     max_tries = 3
     max_jobs = 4
+    keep_result = 0  # allow re-enqueueing the same import id (sweep, retry)
