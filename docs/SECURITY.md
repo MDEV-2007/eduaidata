@@ -42,15 +42,18 @@ organization (`organization_id` NULL = platform scope).
 | Permission | Super Admin | Platform Admin | Data Eng | Analyst | ML Eng | Researcher | Org Admin | API Consumer |
 |---|---|---|---|---|---|---|---|---|
 | `system:manage` | ✓ | | | | | | | |
+| `org:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | own org | own org |
 | `org:manage` | ✓ | ✓ | | | | | own | |
 | `user:manage` | ✓ | ✓ | | | | | own org | |
 | `source:manage` | ✓ | ✓ | ✓ | | | | | |
 | `contract:approve` | ✓ | ✓ | | | | | | |
 | `ingestion:run` | ✓ | ✓ | ✓ | | | | | |
 | `bronze:read` | | | ✓ | | | | | |
-| `silver:read` | | | ✓ | | approved datasets | | | |
+| `silver:read` | | | ✓ | | | | | |
+| `silver:read:approved` | | | | | ✓ | | | |
 | `gold:read` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | own org | scoped |
-| `dataset:promote` | ✓ | ✓ | prepare | | | | | |
+| `dataset:prepare` | | | ✓ | | | | | |
+| `dataset:promote` | ✓ | ✓ | | | | | | |
 | `dataset:export:request` | | | ✓ | ✓ | ✓ | ✓ | | |
 | `dataset:export:approve` | ✓ | ✓ | | | | | | |
 | `model:train` | | | | | ✓ | | | |
@@ -58,6 +61,10 @@ organization (`organization_id` NULL = platform scope).
 | `privacy:configure` | ✓ | | | | | | | |
 | `apikey:manage` | ✓ | ✓ | | | | | own org | |
 | `audit:read` | ✓ | ✓ | | | | | own org | |
+
+Cell values other than empty mean granted; `own`/`own org`/`scoped` means the grant is
+held per organization. `tests/test_rbac_matrix.py` parses this table and fails if code
+(`modules/identity/rbac.py`) diverges.
 
 Rules: no one approves their own export request; Super Admin actions are audited like
 everyone else's; Super Admin has no `bronze:read` by default (break-glass only, audited).

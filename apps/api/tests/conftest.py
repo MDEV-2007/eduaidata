@@ -1,0 +1,186 @@
+"""Test fixtures. Requires PostgreSQL (and ClickHouse for ``clickhouse`` tests).
+
+Env:
+  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_test`` may be
+                        dropped and recreated, e.g.
+                        postgresql+asyncpg://user:pass@127.0.0.1:5442/eduintel
+  EI_TEST_CLICKHOUSE_*  HOST/PORT/USER/PASSWORD for ClickHouse tests (optional).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+import pyotp
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from eduintel.core.config import Environment, Settings
+from eduintel.core.db import Database
+from eduintel.core.security import hash_password
+from eduintel.main import create_app
+from eduintel.modules.identity.models import RoleAssignment, User
+from eduintel.modules.identity.rbac import Role
+from eduintel.modules.organizations.models import Organization
+
+API_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TEST_DB = "eduintel_test"
+PASSWORD = "correct-horse-battery-staple"
+
+
+def _base_url() -> str:
+    url = os.environ.get("EI_TEST_DATABASE_URL")
+    if not url:
+        pytest.exit("EI_TEST_DATABASE_URL is not set", returncode=2)
+    return url
+
+
+@pytest.fixture(scope="session")
+def database_url() -> str:
+    return make_url(_base_url()).set(database=TEST_DB).render_as_string(hide_password=False)
+
+
+@pytest.fixture(scope="session")
+async def _create_database(database_url: str) -> AsyncIterator[None]:
+    admin = create_async_engine(_base_url(), isolation_level="AUTOCOMMIT")
+    async with admin.connect() as conn:
+        await conn.execute(text(f'DROP DATABASE IF EXISTS "{TEST_DB}" WITH (FORCE)'))
+        await conn.execute(text(f'CREATE DATABASE "{TEST_DB}"'))
+    await admin.dispose()
+
+    cfg = Config(os.path.join(API_ROOT, "alembic.ini"))
+    cfg.set_main_option("script_location", os.path.join(API_ROOT, "migrations"))
+    cfg.attributes["database_url"] = database_url
+    # Alembic env.py uses asyncio.run, so run it outside this event loop.
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    yield
+
+
+@pytest.fixture(scope="session")
+def settings(database_url: str) -> Settings:
+    return Settings(
+        environment=Environment.TEST,
+        database_url=SecretStr(database_url),
+        jwt_secret=SecretStr("test-secret-" + "x" * 40),
+        cookie_secure=False,
+        clickhouse_host=os.environ.get("EI_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
+        clickhouse_port=int(os.environ.get("EI_TEST_CLICKHOUSE_PORT", "8124")),
+        clickhouse_user=os.environ.get("EI_TEST_CLICKHOUSE_USER", "default"),
+        clickhouse_password=SecretStr(os.environ.get("EI_TEST_CLICKHOUSE_PASSWORD", "")),
+        login_max_failed_attempts=3,
+    )
+
+
+@pytest.fixture(scope="session")
+async def db(settings: Settings, _create_database: None) -> AsyncIterator[Database]:
+    database = Database(settings.database_url.get_secret_value())
+    yield database
+    await database.dispose()
+
+
+@pytest.fixture(scope="session")
+def app(settings: Settings, db: Database) -> FastAPI:
+    application = create_app(settings)
+    application.state.db = db  # ASGITransport does not run lifespan
+    return application
+
+
+@pytest.fixture
+async def session(db: Database) -> AsyncIterator[AsyncSession]:
+    async with db.sessionmaker() as s:
+        yield s
+
+
+@pytest.fixture
+async def anon(app: FastAPI) -> AsyncIterator[AsyncClient]:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+
+
+@dataclass
+class AccountFixture:
+    id: uuid.UUID
+    email: str
+    password: str
+    mfa_secret: str | None
+
+    def otp(self) -> str | None:
+        return pyotp.TOTP(self.mfa_secret).now() if self.mfa_secret else None
+
+
+MakeUser = Callable[..., Awaitable[AccountFixture]]
+LoginAs = Callable[[AccountFixture], Awaitable[AsyncClient]]
+
+
+@pytest.fixture
+def make_user(db: Database) -> MakeUser:
+    async def _make(
+        *grants: tuple[Role, uuid.UUID | None], mfa: bool = False, active: bool = True
+    ) -> AccountFixture:
+        email = f"user-{uuid.uuid4().hex[:12]}@example.com"
+        secret = pyotp.random_base32() if mfa else None
+        async with db.sessionmaker() as s:
+            user = User(
+                id=uuid.uuid4(),
+                email=email,
+                display_name="Test User",
+                password_hash=hash_password(PASSWORD),
+                is_active=active,
+                failed_login_count=0,
+                mfa_secret=secret,
+                mfa_enabled_at=datetime.now(UTC) if mfa else None,
+            )
+            for role, org_id in grants:
+                user.role_assignments.append(
+                    RoleAssignment(role=role.value, organization_id=org_id)
+                )
+            s.add(user)
+            await s.commit()
+        return AccountFixture(user.id, email, PASSWORD, secret)
+
+    return _make
+
+
+@pytest.fixture
+def make_org(db: Database) -> Callable[[], Awaitable[uuid.UUID]]:
+    async def _make() -> uuid.UUID:
+        async with db.sessionmaker() as s:
+            org = Organization(id=uuid.uuid4(), name="Org", slug=f"org-{uuid.uuid4().hex[:10]}")
+            s.add(org)
+            await s.commit()
+            return org.id
+
+    return _make
+
+
+@pytest.fixture
+async def login_as(app: FastAPI) -> AsyncIterator[LoginAs]:
+    clients: list[AsyncClient] = []
+
+    async def _login(user: AccountFixture) -> AsyncClient:
+        client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+        clients.append(client)
+        body: dict[str, Any] = {"email": user.email, "password": user.password}
+        otp = user.otp()
+        if otp:
+            body["otp"] = otp
+        response = await client.post("/api/v1/auth/login", json=body)
+        assert response.status_code == 200, response.text
+        return client
+
+    yield _login
+    for client in clients:
+        await client.aclose()

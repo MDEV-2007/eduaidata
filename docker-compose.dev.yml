@@ -1,0 +1,7 @@
+# Local development and tests: expose databases on localhost only.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres clickhouse
+services:
+  postgres:
+    ports: ["127.0.0.1:5442:5432"]
+  clickhouse:
+    ports: ["127.0.0.1:8124:8123"]
