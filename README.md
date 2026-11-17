@@ -26,7 +26,8 @@ No real data has been imported.
 | 3 | IlmIldizi integration | Blocked on legal/data-contract approval |
 | 4 | EduAnalytics | Done on synthetic data, pending review |
 | 5 | EduAI | Done on synthetic data, pending review |
-| 6–8 | Research, API, Hardening | Not started |
+| 6 | EduResearch | Done on synthetic data, pending review |
+| 7–8 | EduAPI, Hardening | Not started |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
@@ -80,6 +81,7 @@ All four share one data platform.
 | [ILMILDIZI_DISCOVERY.md](docs/ILMILDIZI_DISCOVERY.md) | Integration discovery plan and open questions |
 | [ANALYTICS_METRICS.md](docs/ANALYTICS_METRICS.md) | Every analytics metric's formula and source |
 | [ML_STRATEGY.md](docs/ML_STRATEGY.md) | EduAI principles, lifecycle, models, evaluation |
+| [RESEARCH.md](docs/RESEARCH.md) | Research workspace, statistical tools, exports governance |
 | [ROADMAP.md](docs/ROADMAP.md) | Phases, exit criteria |
 | [BACKLOG.md](docs/BACKLOG.md) | First development backlog |
 | [adr/](docs/adr/) | Architecture Decision Records |

@@ -98,4 +98,26 @@ assessments, filters, audited CSV export) and the five Analytics pages. Exit cri
 | P4-F6 | Analytics responses are untyped JSON in OpenAPI (`dict`); add response models |
 | P4-F7 | Report export is CSV only; PDF reports not implemented |
 
-Phase 5+ is backlogged after Phase 4 review.
+## Phase 5 status (2026-11-17)
+
+EduAI implemented on synthetic data (docs/ML_STRATEGY.md): registry, Rasch calibration,
+performance prediction, review/deploy, inference. Follow-ups: learning-pattern analysis
+(clustering/PCA), 2PL/3PL, scheduled retraining, drift monitoring, MLflow with the first
+real-data model.
+
+## Phase 6 status (2026-11-17)
+
+EduResearch implemented on synthetic data (docs/RESEARCH.md): catalog, projects,
+reproducible pinned analyses, Markdown reports, governed CSV/Parquet exports.
+
+### Phase 6 known issues / follow-ups
+
+| ID | Item |
+|----|------|
+| P6-F1 | Tests treat attempts as independent; add cluster-robust (by learner) variants |
+| P6-F2 | No multiple-comparison correction across analyses in a project |
+| P6-F3 | Reports are Markdown only (no PDF/HTML rendering) |
+| P6-F4 | No differential-privacy noise on exports; relies on k-suppression |
+| P6-F5 | No collaborative roles inside a project (all org researchers can add analyses) |
+
+Phase 7+ is backlogged after Phase 6 review.

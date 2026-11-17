@@ -31,6 +31,13 @@ const NAV: { section: string | null; items: NavItem[] }[] = [
     items: [{ href: "/ml", label: "Models", permission: "gold:read" }],
   },
   {
+    section: "Research",
+    items: [
+      { href: "/research", label: "Workspace", permission: "gold:read" },
+      { href: "/research/exports", label: "Export requests", permission: "gold:read" },
+    ],
+  },
+  {
     section: "Data Platform",
     items: [
       { href: "/sources", label: "Sources", permission: "source:manage" },
@@ -97,7 +104,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ) : null}
                 {items.map((item) => {
                   const active =
-                    item.href === "/" || item.href === "/analytics"
+                    item.href === "/" || item.href === "/analytics" || item.href === "/research"
                       ? pathname === item.href
                       : pathname.startsWith(item.href);
                   return (
