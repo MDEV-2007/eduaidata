@@ -12,18 +12,37 @@ deployment and configuration. IlmIldizi is the first source system, not a depend
 
 ## Status
 
-**Phase 0 — Discovery & Architecture.** This repository currently contains design
-documentation only. No application code, no infrastructure, no real data.
+**Phase 1 — Infrastructure Foundation** is implemented: API (auth, MFA, RBAC,
+organizations, users, audit log), dashboard shell, PostgreSQL, ClickHouse layers, Docker
+Compose, CI. No data pipeline yet and no real data.
 
 | Phase | Scope | Status |
 |-------|-------|--------|
-| 0 | Discovery & architecture | In progress |
-| 1 | Infrastructure foundation | Not started |
+| 0 | Discovery & architecture | Done (exit decisions open) |
+| 1 | Infrastructure foundation | Done, pending review |
 | 2 | Data platform (synthetic data) | Not started |
 | 3 | IlmIldizi integration | Blocked on legal/data-contract approval |
 | 4–8 | Analytics, AI, Research, API, Hardening | Not started |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
+
+## Quick start (local)
+
+```bash
+cp .env.example .env            # then replace every CHANGE_ME
+docker compose up -d --build    # postgres, clickhouse, migrate, api, dashboard, nginx
+docker compose exec api eduintel create-superadmin --email you@example.com --name "Your Name"
+```
+
+Open http://localhost:8080 (port from `HTTP_PORT`). The super admin must enroll TOTP MFA
+on first login before privileged permissions activate.
+
+API tests (needs the databases exposed by `docker-compose.dev.yml`):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres clickhouse
+cd apps/api && uv sync && EI_TEST_DATABASE_URL=postgresql+asyncpg://USER:PASS@127.0.0.1:5442/eduintel uv run pytest
+```
 
 ## Products
 

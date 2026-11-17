@@ -12,6 +12,11 @@ Ordered. IDs are stable. Size: S ≤ 0.5 day, M ≤ 2 days, L ≤ 5 days.
 
 ## Phase 1 — Infrastructure Foundation
 
+Status 2026-11-17: all items implemented. P1-04 ships without worker/redis/minio
+(moved to P2-05/P2-04, see ARCHITECTURE section 3). P1-10 uses local shadcn-style
+primitives instead of the shadcn CLI. Open follow-ups are in the Phase 1 known-issues list
+below.
+
 | ID | Item | Size | Done when |
 |----|------|------|-----------|
 | P1-01 | `pyproject.toml` (uv), ruff, mypy strict, pytest config | S | `uv run pytest` runs empty suite |
@@ -43,5 +48,16 @@ Ordered. IDs are stable. Size: S ≤ 0.5 day, M ≤ 2 days, L ≤ 5 days.
 | P2-10 | Import report + Import Jobs UI page | M |
 | P2-11 | Retention jobs (file 7 d, Bronze 30 d) | S |
 | P2-12 | Tests: idempotency (import twice = same state), PII leakage, suppression | M |
+
+### Phase 1 known issues / follow-ups
+
+| ID | Item |
+|----|------|
+| P1-F1 | TOTP secrets are stored in plaintext in PostgreSQL; encrypt at rest (envelope key) |
+| P1-F2 | TOTP codes can be replayed inside their 30 s window; store last-used step |
+| P1-F3 | Two parallel refreshes from one browser trigger reuse detection and log the user out; add a short grace window |
+| P1-F4 | New users get an admin-set initial password; add invitation + forced password change |
+| P1-F5 | MFA enrollment shows the secret as text only; add QR rendering |
+| P1-F6 | Dashboard has no automated component/E2E tests yet (Playwright) |
 
 Phase 3+ is backlogged after Phase 2 exit.

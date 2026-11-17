@@ -60,6 +60,9 @@ raw file after processing. This zone is out of scope until the legal gate is pas
 | `redis` | Redis | Job queue + rate limiting only (ADR-0006) |
 | `nginx` | Nginx | TLS, routing |
 
+Phase 1 runs `postgres`, `clickhouse`, `migrate` (one-shot Alembic + ClickHouse
+migrations), `api`, `dashboard`, `nginx`. `worker`, `scheduler`, `redis` and `minio` are
+added in Phase 2 with the import pipeline that uses them.
 Prometheus, Grafana and Sentry are added in Phase 8 unless needed earlier.
 MLflow is added in Phase 5 only (ADR-0007).
 
