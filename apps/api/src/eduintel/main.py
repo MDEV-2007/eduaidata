@@ -28,6 +28,7 @@ from eduintel.modules.ingestion.router import router as ingestion_router
 from eduintel.modules.ingestion.storage import build_object_store
 from eduintel.modules.ml.router import router as ml_router
 from eduintel.modules.organizations.router import router as organizations_router
+from eduintel.modules.research.router import router as research_router
 from eduintel.modules.warehouse import clickhouse
 
 logger = logging.getLogger("eduintel.http")
@@ -128,5 +129,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(datasets_router)
     api.include_router(analytics_router)
     api.include_router(ml_router)
+    api.include_router(research_router)
     app.include_router(api)
     return app

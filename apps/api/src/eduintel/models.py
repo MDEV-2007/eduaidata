@@ -10,6 +10,7 @@ from eduintel.modules.identity.models import RoleAssignment, User, UserSession
 from eduintel.modules.ingestion.models import ImportJob
 from eduintel.modules.ml.models import ItemCalibration, ModelVersion
 from eduintel.modules.organizations.models import Organization
+from eduintel.modules.research.models import ExportRequest, ResearchAnalysis, ResearchProject
 
 __all__ = [
     "AuditLog",
@@ -18,10 +19,13 @@ __all__ = [
     "Dataset",
     "DatasetVersion",
     "DimensionLabel",
+    "ExportRequest",
     "ImportJob",
     "ItemCalibration",
     "ModelVersion",
     "Organization",
+    "ResearchAnalysis",
+    "ResearchProject",
     "RoleAssignment",
     "User",
     "UserSession",

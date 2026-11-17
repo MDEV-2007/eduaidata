@@ -40,6 +40,7 @@ from eduintel.modules.ingestion.validation import (
     read_chunks,
     validate_chunk,
 )
+from eduintel.modules.research.service import pinned_gold_versions
 from eduintel.modules.warehouse import gold
 from eduintel.modules.warehouse.canonical import DATASETS, SYSTEM_COLUMNS, ColumnKind
 
@@ -304,13 +305,17 @@ async def _promote(
             retention_policy="gold_indefinite",
             lineage={**lineage, "parent_silver_version_id": str(silver.id)},
         )
+        # Keep the published build and every build pinned by research analyses/exports.
+        keep = await pinned_gold_versions(session, gold_version.dataset_id)
+        if published:
+            keep.add(published.version)
         builds = await gold.build(
             deps.clickhouse,
             organization_id=job.organization_id,
             is_synthetic=job.is_synthetic,
             version=gold_version.version,
             k=deps.settings.gold_min_cell_size,
-            keep_versions={published.version} if published else set(),
+            keep_versions=keep,
         )
         gold_version.row_count = sum(b.rows for b in builds)
         gold_report: dict[str, Any] = {

@@ -63,8 +63,10 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 "src/eduintel/modules/warehouse/gold.py" = ["S608"]  # SQL built only from constants
 "src/eduintel/modules/analytics/service.py" = ["S608"]  # fixed identifiers; values bound
 "src/eduintel/modules/ml/service.py" = ["S608"]  # fixed identifiers; values bound
+"src/eduintel/modules/research/service.py" = ["S608"]  # table name validated; values bound
 "tests/test_analytics.py" = ["F811"]  # pytest fixtures imported from another module
 "tests/test_ml.py" = ["F811"]
+"tests/test_research.py" = ["F811"]
 
 [tool.mypy]
 strict = true

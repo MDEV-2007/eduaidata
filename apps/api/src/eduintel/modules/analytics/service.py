@@ -578,6 +578,39 @@ class Analytics:
         return self.envelope(data)
 
 
+_GROUPABLE: dict[str, frozenset[str]] = {
+    "performance_cells": frozenset({"grade_level", "assessment_type", "subject_id", "period"}),
+    "topic_cells": frozenset(
+        {"grade_level", "assessment_type", "subject_id", "topic_id", "period"}
+    ),
+}
+
+
+async def grouped_scores(engine: Analytics, dimension: str) -> list[dict[str, Any]]:
+    """Per-group n, sum and sum of squares of normalized scores (non-suppressed cells)."""
+    if dimension not in _GROUPABLE["performance_cells"]:
+        raise ValueError(f"cannot group scores by {dimension}")
+    where, params = engine._where("performance_cells")
+    return await engine._rows(
+        f"SELECT toString({dimension}) AS key, sum(attempts) AS n, sum(score_sum) AS s, "
+        f"sum(score_sq_sum) AS s2 FROM ei_gold.performance_cells WHERE {where} "
+        "GROUP BY key ORDER BY key",
+        params,
+    )
+
+
+async def grouped_correct(engine: Analytics, dimension: str) -> list[dict[str, Any]]:
+    """Per-group responses and correct answers (non-suppressed topic cells)."""
+    if dimension not in _GROUPABLE["topic_cells"]:
+        raise ValueError(f"cannot group responses by {dimension}")
+    where, params = engine._where("topic_cells")
+    return await engine._rows(
+        f"SELECT toString({dimension}) AS key, sum(responses) AS n, sum(correct) AS c "
+        f"FROM ei_gold.topic_cells WHERE {where} GROUP BY key ORDER BY key",
+        params,
+    )
+
+
 def _calibration_status(item: Any) -> str:
     if item is None:
         return "uncalibrated"
