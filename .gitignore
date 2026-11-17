@@ -1,0 +1,50 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage/
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Data — never commit real data exports
+data/raw/
+data/exports/
+data/quarantine/
+*.parquet
+*.csv
+!data/synthetic/**/*.csv
+!data/contracts/**/*.csv
+
+# ML artifacts
+mlruns/
+mlartifacts/
+*.pkl
+*.joblib
+*.pt
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

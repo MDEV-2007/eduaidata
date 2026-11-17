@@ -1,0 +1,103 @@
+# Data Contracts
+
+Status: Draft (Phase 0).
+
+A data contract is the only way data enters EduIntelligence. It is a versioned,
+machine-readable agreement between a source and EduIntelligence describing exactly which
+fields are sent, their types, classification, legal basis and transformation.
+
+## 1. Lifecycle
+
+`draft → in_review → approved → active → deprecated → retired`
+
+- Approval requires Platform Admin + DPO ([DATA_GOVERNANCE.md §9](DATA_GOVERNANCE.md#9-roles-in-governance)).
+- Only `active` contracts accept data. A payload declares its contract version; mismatch
+  rejects the whole job.
+- Versioning is semver. **Minor**: add optional field. **Major**: remove/rename field,
+  change type or class. A major version runs in parallel with the old one until
+  migration ends.
+
+## 2. Format
+
+Contracts are YAML files in `data/contracts/<source>/<dataset>/v<major>.<minor>.yaml`,
+loaded into PostgreSQL on approval. JSON Schema for payload validation is generated from
+the contract.
+
+```yaml
+contract: assessment_attempts
+version: 1.0.0
+source: example-source            # registry slug
+owner: data-team@example.org      # role mailbox, not a person
+legal_basis: pending               # pending | consent | contract | public_task
+delivery:
+  mode: batch_file                 # batch_file | api_push | api_pull
+  format: jsonl                    # csv | jsonl | parquet
+  schedule: "0 2 * * *"            # source-side, UTC
+  max_file_mb: 200
+natural_key: [source_attempt_key]
+fields:
+  - name: source_attempt_key
+    type: string
+    required: true
+    class: P1
+    destination: attempt_id
+    transform: uuid5(source_id, value)
+  - name: learner_pseudonym
+    type: string
+    pattern: "^[a-f0-9]{64}$"
+    required: false
+    class: P3
+    destination: learner_pseudonym
+    transform: none                 # already HMAC'd by source
+  - name: correct_count
+    type: integer
+    min: 0
+    required: true
+    class: P1
+    destination: correct_count
+quality_rules:
+  - "correct_count + incorrect_count + unanswered_count = question_count"
+  - "completion_duration_s BETWEEN 0 AND 21600"
+retention: silver_24m
+```
+
+Unknown fields in a payload fail validation (no silent drop), so a source cannot
+accidentally start sending new personal data.
+
+## 3. Payload envelope
+
+```json
+{
+  "contract": "assessment_attempts",
+  "contract_version": "1.0.0",
+  "source_id": "…",
+  "batch_id": "…",
+  "generated_at": "2026-11-17T02:00:00Z",
+  "record_count": 12345,
+  "sha256": "…",
+  "is_synthetic": false
+}
+```
+
+The envelope is sent as a manifest alongside the file (batch) or as the request body
+wrapper (API). `record_count` and `sha256` are verified before processing.
+
+## 4. Validation outcomes
+
+| Outcome | Job status |
+|---------|-----------|
+| Envelope invalid, checksum mismatch, unknown contract | `failed` (nothing loaded) |
+| Unknown field present, PII detector hit | `failed` (nothing loaded, security alert) |
+| Some rows fail type/quality rules | `partially_completed` if rejected ≤ threshold (default 2 %), else `failed` |
+| All rows pass | `completed` |
+
+Rejected rows are summarized in the import report (row number + rule), never echoed with
+their values.
+
+## 5. Registered contracts
+
+| Source | Contract | Version | Status |
+|--------|----------|---------|--------|
+| synthetic | assessment_attempts | 1.0.0 | Planned (Phase 2) |
+| synthetic | question_responses | 1.0.0 | Planned (Phase 2) |
+| IlmIldizi | — | — | Discovery, see [ILMILDIZI_DISCOVERY.md](ILMILDIZI_DISCOVERY.md) |
