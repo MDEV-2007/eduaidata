@@ -67,6 +67,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 "tests/test_analytics.py" = ["F811"]  # pytest fixtures imported from another module
 "tests/test_ml.py" = ["F811"]
 "tests/test_research.py" = ["F811"]
+"tests/test_public_api.py" = ["F811"]
 
 [tool.mypy]
 strict = true

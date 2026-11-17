@@ -77,6 +77,9 @@ class Scope:
     filters: Filters
     version: DatasetVersion
     k: int
+    # Extra disclosure control on top of the gold build (EduAPI uses k >= 20): cells with
+    # fewer learners, or built before learner counts existed, are treated as suppressed.
+    min_learners: int = 0
 
 
 class Analytics:
@@ -123,6 +126,9 @@ class Analytics:
             params["topic"] = f.topic_id
         if not include_suppressed:
             clauses.append("NOT suppressed")
+            if self.scope.min_learners:
+                clauses.append("ifNull(learners, 0) >= {min_learners:UInt32}")
+                params["min_learners"] = self.scope.min_learners
         return " AND ".join(clauses), params
 
     async def _rows(self, sql: str, params: dict[str, Any]) -> list[dict[str, Any]]:
@@ -140,9 +146,10 @@ class Analytics:
 
     async def _suppressed(self, table: str) -> dict[str, int]:
         where, params = self._where(table, include_suppressed=True)
+        params["min_learners"] = self.scope.min_learners
         rows = await self._rows(
-            f"SELECT count() AS cells, countIf(suppressed) AS suppressed "
-            f"FROM ei_gold.{table} WHERE {where}",
+            "SELECT count() AS cells, countIf(suppressed OR ifNull(learners, 0) < "
+            f"{{min_learners:UInt32}}) AS suppressed FROM ei_gold.{table} WHERE {where}",
             params,
         )
         return {"cells": int(rows[0]["cells"]), "suppressed": int(rows[0]["suppressed"])}
@@ -155,7 +162,7 @@ class Analytics:
             "dataset_version": v.version,
             "dataset_version_id": str(v.id),
             "published_at": v.reviewed_at.isoformat() if v.reviewed_at else None,
-            "k_threshold": self.scope.k,
+            "k_threshold": max(self.scope.k, self.scope.min_learners),
             "suppression": suppression,
             "ignored_filters": sorted(self.ignored),
             "data": data,

@@ -35,6 +35,7 @@ from eduintel.core.config import Environment, ObjectStoreKind, Settings
 from eduintel.core.db import Database
 from eduintel.core.security import hash_password
 from eduintel.main import create_app
+from eduintel.modules.api_keys.ratelimit import RateDecision
 from eduintel.modules.identity.models import RoleAssignment, User
 from eduintel.modules.identity.rbac import Role
 from eduintel.modules.ingestion.storage import LocalObjectStore
@@ -112,7 +113,20 @@ def app(settings: Settings, db: Database) -> FastAPI:
     application.state.db = db  # ASGITransport does not run lifespan
     application.state.object_store = LocalObjectStore(Path(settings.local_store_path))
     application.state.job_queue = RecordingQueue()
+    application.state.rate_limiter = MemoryRateLimiter()
     return application
+
+
+class MemoryRateLimiter:
+    """Same contract as RedisRateLimiter, per test process."""
+
+    def __init__(self) -> None:
+        self.counts: dict[uuid.UUID, int] = {}
+
+    async def hit(self, key_id: uuid.UUID, limit: int) -> RateDecision:
+        used = self.counts.get(key_id, 0) + 1
+        self.counts[key_id] = used
+        return RateDecision(used <= limit, limit, max(0, limit - used), 60)
 
 
 class RecordingQueue:

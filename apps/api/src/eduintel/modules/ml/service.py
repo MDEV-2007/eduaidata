@@ -306,6 +306,26 @@ async def predict(
         raise ConflictError("Only performance prediction models serve predictions")
     if model.deployment_status != DeploymentStatus.DEPLOYED.value:
         raise ConflictError("Model version is not deployed")
+    return await score(store, model, features)
+
+
+async def deployed_model(
+    session: AsyncSession, *, organization_id: uuid.UUID, is_synthetic: bool, task: ModelTask
+) -> ModelVersion | None:
+    return await session.scalar(
+        select(ModelVersion).where(
+            ModelVersion.organization_id == organization_id,
+            ModelVersion.is_synthetic == is_synthetic,
+            ModelVersion.task == task.value,
+            ModelVersion.deployment_status == DeploymentStatus.DEPLOYED.value,
+        )
+    )
+
+
+async def score(
+    store: ObjectStore, model: ModelVersion, features: PredictionInput
+) -> dict[str, Any]:
+    """Run a deployed performance model on one hypothetical profile."""
     pipeline = await _load_pipeline(store, model)
     row = {
         "grade_level": [features.grade_level],

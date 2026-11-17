@@ -3,6 +3,7 @@
 Entry points that do not import the API routers (worker, CLI, Alembic) import this.
 """
 
+from eduintel.modules.api_keys.models import ApiKey, ApiUsageDaily
 from eduintel.modules.audit.models import AuditLog
 from eduintel.modules.data_sources.models import DataContract, DataSource, DimensionLabel
 from eduintel.modules.datasets.models import Dataset, DatasetVersion
@@ -13,6 +14,8 @@ from eduintel.modules.organizations.models import Organization
 from eduintel.modules.research.models import ExportRequest, ResearchAnalysis, ResearchProject
 
 __all__ = [
+    "ApiKey",
+    "ApiUsageDaily",
     "AuditLog",
     "DataContract",
     "DataSource",

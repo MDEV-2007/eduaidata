@@ -44,6 +44,7 @@ _ATTEMPT_MEASURES = f"""
 
 _ATTEMPT_VALUES = """
     suppressed,
+    if(suppressed, NULL, toUInt32(if(learners > 0, learners, n))),
     if(suppressed, NULL, toUInt32(n)),
     if(suppressed, NULL, s),
     if(suppressed, NULL, s2),
@@ -90,6 +91,7 @@ _RESPONSE_MEASURES = """
 
 _RESPONSE_VALUES = """
     suppressed,
+    if(suppressed, NULL, toUInt32(if(learners > 0, learners, n))),
     if(suppressed, NULL, toUInt32(n)),
     if(suppressed, NULL, toUInt32(c)),
     if(suppressed, NULL, toUInt32(i)),

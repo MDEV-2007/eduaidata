@@ -8,10 +8,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.openapi.utils import get_openapi
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 
 from eduintel.core.config import Settings, get_settings
@@ -19,6 +22,10 @@ from eduintel.core.db import Database
 from eduintel.core.errors import register_error_handlers
 from eduintel.core.logging import configure_logging, request_id_var
 from eduintel.modules.analytics.router import router as analytics_router
+from eduintel.modules.api_keys.public import router as public_router
+from eduintel.modules.api_keys.public import usage_middleware
+from eduintel.modules.api_keys.ratelimit import RedisRateLimiter
+from eduintel.modules.api_keys.router import router as api_keys_router
 from eduintel.modules.audit.router import router as audit_router
 from eduintel.modules.data_sources.router import router as sources_router
 from eduintel.modules.datasets.router import router as datasets_router
@@ -77,10 +84,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         queue = ArqJobQueue(settings.redis_url.get_secret_value())
         if not hasattr(app.state, "job_queue"):
             app.state.job_queue = queue
+        limiter = RedisRateLimiter(settings.redis_url.get_secret_value())
+        if not hasattr(app.state, "rate_limiter"):
+            app.state.rate_limiter = limiter
         try:
             yield
         finally:
             await queue.close()
+            await limiter.close()
             clickhouse_client = getattr(app.state, "clickhouse", None)
             if clickhouse_client is not None:
                 await clickhouse_client.close()
@@ -97,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     register_error_handlers(app)
 
+    app.middleware("http")(usage_middleware)
     app.middleware("http")(request_context)
 
     @app.get("/health", include_in_schema=False)
@@ -119,6 +131,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             {"status": "ok" if ok else "degraded", "checks": checks}, 200 if ok else 503
         )
 
+    _register_routes(app)
+    _public_docs(app)
+    return app
+
+
+def _register_routes(app: FastAPI) -> None:
     api = APIRouter(prefix="/api/v1")
     api.include_router(auth_router)
     api.include_router(users_router)
@@ -130,5 +148,62 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(analytics_router)
     api.include_router(ml_router)
     api.include_router(research_router)
+    api.include_router(api_keys_router)
     app.include_router(api)
-    return app
+    app.include_router(public_router)
+
+
+def _public_docs(app: FastAPI) -> None:
+    """Separate, always-available OpenAPI document for the external EduAPI."""
+    schema_cache: dict[str, Any] = {}
+
+    def public_schema() -> dict[str, Any]:
+        if not schema_cache:
+            schema = get_openapi(
+                title="EduAPI",
+                version="1.0.0",
+                description=PUBLIC_API_DESCRIPTION,
+                routes=public_router.routes,
+            )
+            schema.setdefault("components", {})["securitySchemes"] = {
+                "ApiKey": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "ei_live_… or ei_syn_…",
+                }
+            }
+            schema["security"] = [{"ApiKey": []}]
+            schema_cache.update(schema)
+        return schema_cache
+
+    @app.get("/api/public/openapi.json", include_in_schema=False)
+    async def public_openapi() -> JSONResponse:
+        return JSONResponse(public_schema())
+
+    @app.get("/api/public/docs", include_in_schema=False)
+    async def public_swagger() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url="/api/public/openapi.json", title="EduAPI v1")
+
+
+PUBLIC_API_DESCRIPTION = """
+Aggregated education statistics for organizations that hold an EduIntelligence API key.
+
+**Authentication.** `Authorization: Bearer <key>` (or `X-API-Key`). Keys are bound to one
+organization and to either real (`ei_live_…`) or synthetic (`ei_syn_…`) data, carry scopes
+(`analytics:read`, `datasets:read`, `models:predict`) and expire.
+
+**Privacy.** Only approved, published aggregates. Cells describing fewer than 20 learners
+are excluded and every count is rounded to the nearest 5. There is no endpoint for
+individual learners.
+
+**Rate limits.** Per key, per minute. Every response carries `X-RateLimit-Limit`,
+`X-RateLimit-Remaining` and `X-RateLimit-Reset`; exceeding the limit returns `429` with
+`Retry-After`.
+
+**Errors.** `{"error": {"code", "message", "request_id"}}` — codes include
+`invalid_api_key` (401), `insufficient_scope` (403), `no_published_version` (404),
+`validation_error` (422), `rate_limited` (429).
+
+**Versioning.** The version is in the path (`/api/public/v1`). Breaking changes ship as a
+new version; v1 stays available for at least 6 months after its successor.
+"""

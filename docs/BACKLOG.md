@@ -120,4 +120,19 @@ reproducible pinned analyses, Markdown reports, governed CSV/Parquet exports.
 | P6-F4 | No differential-privacy noise on exports; relies on k-suppression |
 | P6-F5 | No collaborative roles inside a project (all org researchers can add analyses) |
 
-Phase 7+ is backlogged after Phase 6 review.
+## Phase 7 status (2026-11-17)
+
+EduAPI v1 implemented (docs/API.md): hashed scoped keys with rotation grace and
+revocation, tenant- and data-kind-bound access, k >= 20 plus rounding to 5, per-key Redis
+rate limits, daily usage accounting, separate always-on OpenAPI docs.
+
+### Phase 7 known issues / follow-ups
+
+| ID | Item |
+|----|------|
+| P7-F1 | Usage is written per request (PostgreSQL upsert); batch it for high traffic |
+| P7-F2 | No IP allow-lists per key |
+| P7-F3 | Public responses are untyped JSON in OpenAPI; add response models and examples |
+| P7-F4 | No billing or quota plans (only per-minute rate limits) |
+
+Phase 8 (production hardening) is next.

@@ -27,7 +27,8 @@ No real data has been imported.
 | 4 | EduAnalytics | Done on synthetic data, pending review |
 | 5 | EduAI | Done on synthetic data, pending review |
 | 6 | EduResearch | Done on synthetic data, pending review |
-| 7–8 | EduAPI, Hardening | Not started |
+| 7 | EduAPI | Done on synthetic data, pending review |
+| 8 | Production hardening | Not started |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
@@ -82,6 +83,7 @@ All four share one data platform.
 | [ANALYTICS_METRICS.md](docs/ANALYTICS_METRICS.md) | Every analytics metric's formula and source |
 | [ML_STRATEGY.md](docs/ML_STRATEGY.md) | EduAI principles, lifecycle, models, evaluation |
 | [RESEARCH.md](docs/RESEARCH.md) | Research workspace, statistical tools, exports governance |
+| [API.md](docs/API.md) | External EduAPI v1: keys, scopes, limits, disclosure control |
 | [ROADMAP.md](docs/ROADMAP.md) | Phases, exit criteria |
 | [BACKLOG.md](docs/BACKLOG.md) | First development backlog |
 | [adr/](docs/adr/) | Architecture Decision Records |
