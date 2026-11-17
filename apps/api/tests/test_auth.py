@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pyotp
 from httpx import AsyncClient
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from eduintel.modules.identity.models import User, UserSession
 from eduintel.modules.identity.rbac import Role
 
 from .conftest import LoginAs, MakeUser
@@ -60,7 +65,7 @@ async def test_lockout_after_max_failed_attempts(anon: AsyncClient, make_user: M
 
 
 async def test_refresh_rotates_and_reuse_revokes_session(
-    anon: AsyncClient, make_user: MakeUser, login_as: LoginAs
+    anon: AsyncClient, make_user: MakeUser, login_as: LoginAs, session: AsyncSession
 ) -> None:
     user = await make_user((Role.RESEARCHER, None))
     client = await login_as(user)
@@ -72,7 +77,13 @@ async def test_refresh_rotates_and_reuse_revokes_session(
     assert client.cookies.get("ei_refresh") != old_refresh
     assert (await client.get(ME)).status_code == 200
 
-    # Replaying the rotated-out token revokes the whole session.
+    # Past the parallel-refresh grace, replaying a rotated-out token revokes the session.
+    await session.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user.id)
+        .values(rotated_at=datetime.now(UTC) - timedelta(minutes=1))
+    )
+    await session.commit()
     replay = await anon.post("/api/v1/auth/refresh", cookies={"ei_refresh": old_refresh})
     assert replay.status_code == 401
     assert (await client.get(ME)).status_code == 401
@@ -138,3 +149,36 @@ async def test_change_password_revokes_other_sessions(
     assert response.status_code == 204
     assert (await first.get(ME)).status_code == 200
     assert (await second.get(ME)).status_code == 401
+
+
+async def test_totp_code_cannot_be_replayed(anon: AsyncClient, make_user: MakeUser) -> None:
+    user = await make_user((Role.PLATFORM_ADMIN, None), mfa=True)
+    code = user.otp()
+    body = {"email": user.email, "password": user.password, "otp": code}
+    assert (await anon.post(LOGIN, json=body)).status_code == 200
+    replay = await anon.post(LOGIN, json=body)
+    assert replay.status_code == 401
+
+
+async def test_mfa_secret_is_encrypted_at_rest(
+    make_user: MakeUser, login_as: LoginAs, session: AsyncSession
+) -> None:
+    user = await make_user((Role.PLATFORM_ADMIN, None))
+    client = await login_as(user)
+    uri = (await client.post("/api/v1/auth/mfa/setup")).json()["provisioning_uri"]
+    stored = await session.scalar(select(User.mfa_secret).where(User.id == user.id))
+    assert stored is not None and stored.startswith("enc:v1:")
+    assert pyotp.parse_uri(uri).secret not in stored
+
+
+async def test_parallel_refresh_does_not_kill_the_session(
+    anon: AsyncClient, make_user: MakeUser, login_as: LoginAs
+) -> None:
+    user = await make_user((Role.RESEARCHER, None))
+    client = await login_as(user)
+    token = client.cookies.get("ei_refresh")
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 200
+    # The second tab presents the same (now rotated-out) token a moment later.
+    late = await anon.post("/api/v1/auth/refresh", cookies={"ei_refresh": token})
+    assert late.status_code == 401
+    assert (await client.get(ME)).status_code == 200  # session survives

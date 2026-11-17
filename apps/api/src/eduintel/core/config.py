@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -68,12 +68,31 @@ class Settings(BaseSettings):
     gold_min_cell_size: int = Field(default=10, ge=2)
     ml_max_training_rows: int = Field(default=1_000_000, ge=1_000)
 
+    # --- Production hardening (Phase 8)
+    data_encryption_key: SecretStr | None = Field(
+        default=None, description="Fernet key for secrets at rest; required in production"
+    )
+    sentry_dsn: SecretStr | None = None
+    metrics_enabled: bool = True
+
     @field_validator("jwt_secret")
     @classmethod
     def _jwt_secret_strength(cls, value: SecretStr) -> SecretStr:
         if len(value.get_secret_value()) < 32:
             raise ValueError("EI_JWT_SECRET must be at least 32 characters")
         return value
+
+    @model_validator(mode="after")
+    def _production_requirements(self) -> Settings:
+        if self.environment is Environment.PRODUCTION:
+            missing = []
+            if self.data_encryption_key is None:
+                missing.append("EI_DATA_ENCRYPTION_KEY")
+            if not self.cookie_secure:
+                missing.append("EI_COOKIE_SECURE=true")
+            if missing:
+                raise ValueError("production requires " + ", ".join(missing))
+        return self
 
     @property
     def is_production(self) -> bool:

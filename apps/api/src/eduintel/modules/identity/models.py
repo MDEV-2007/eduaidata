@@ -35,7 +35,8 @@ class User(UUIDPrimaryKey, Timestamps, Base):
     failed_login_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    mfa_secret: Mapped[str | None] = mapped_column(String(64))
+    mfa_secret: Mapped[str | None] = mapped_column(String(255))  # enc:v1:<Fernet token>
+    mfa_last_step: Mapped[int | None] = mapped_column(Integer)  # TOTP replay protection
     mfa_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     role_assignments: Mapped[list[RoleAssignment]] = relationship(
@@ -107,3 +108,4 @@ class UserSession(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

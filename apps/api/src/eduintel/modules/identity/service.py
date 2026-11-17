@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -12,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from eduintel.core import crypto
 from eduintel.core.config import Settings
 from eduintel.core.errors import (
     AppError,
@@ -85,10 +88,22 @@ def _issue(settings: Settings, user_id: uuid.UUID, sess: UserSession, refresh: s
     return IssuedTokens(access, access_exp, refresh, sess.expires_at)
 
 
-def _verify_totp(secret: str | None, otp: str | None) -> bool:
+REFRESH_RACE_GRACE = timedelta(seconds=15)
+
+
+def _verify_totp(secret: str | None, otp: str | None, last_step: int | None) -> int | None:
+    """Return the matched TOTP time step (window +/- 1), or None. A step at or before
+    ``last_step`` is rejected, so a code can be used only once."""
     if not secret or not otp or not otp.isdigit():
-        return False
-    return bool(pyotp.TOTP(secret).verify(otp, valid_window=1))
+        return None
+    totp = pyotp.TOTP(secret)
+    current = int(time.time()) // totp.interval
+    for step in (current - 1, current, current + 1):
+        if last_step is not None and step <= last_step:
+            continue
+        if hmac.compare_digest(totp.at(step * totp.interval), otp):
+            return step
+    return None
 
 
 # --------------------------------------------------------------------------- auth
@@ -134,7 +149,12 @@ async def login(
     if password_ok and user.mfa_enabled and otp is None:
         await session.rollback()
         raise NotAuthenticatedError("One-time code required", code="mfa_required")
-    otp_ok = not user.mfa_enabled or _verify_totp(user.mfa_secret, otp)
+    otp_step = (
+        _verify_totp(crypto.decrypt(settings, user.mfa_secret), otp, user.mfa_last_step)
+        if user.mfa_enabled
+        else None
+    )
+    otp_ok = not user.mfa_enabled or otp_step is not None
 
     if not (password_ok and otp_ok):
         user.failed_login_count += 1
@@ -148,6 +168,8 @@ async def login(
     user.failed_login_count = 0
     user.locked_until = None
     user.last_login_at = now
+    if otp_step is not None:
+        user.mfa_last_step = otp_step
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
 
@@ -186,6 +208,13 @@ async def refresh_session(
             .where(UserSession.previous_token_hash == token_hash)
             .with_for_update()
         )
+        if (
+            reused is not None
+            and reused.rotated_at is not None
+            and now - reused.rotated_at < REFRESH_RACE_GRACE
+        ):
+            # Two tabs refreshed at once: the other request already rotated the token.
+            raise NotAuthenticatedError("Session refreshed by a parallel request")
         if reused is not None and reused.revoked_at is None:
             # A rotated-out token came back: assume theft, kill the whole session.
             reused.revoked_at = now
@@ -212,6 +241,7 @@ async def refresh_session(
     sess.previous_token_hash = token_hash
     sess.refresh_token_hash = hash_token(new_refresh)
     sess.last_used_at = now
+    sess.rotated_at = now
     await session.commit()
     return _issue(settings, user.id, sess, new_refresh)
 
@@ -273,12 +303,12 @@ async def mfa_setup(
     user = await _get_user(session, principal.user_id)
     if user.mfa_enabled:
         raise ConflictError("MFA is already enabled", code="mfa_already_enabled")
-    user.mfa_secret = pyotp.random_base32()
+    secret = pyotp.random_base32()
+    user.mfa_secret = crypto.encrypt(settings, secret)
+    user.mfa_last_step = None
     record(session, ctx, action="auth.mfa_setup_started", resource_type="user", resource_id=user.id)
     await session.commit()
-    uri: str = pyotp.TOTP(user.mfa_secret).provisioning_uri(
-        name=user.email, issuer_name=settings.mfa_issuer
-    )
+    uri: str = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name=settings.mfa_issuer)
     return uri
 
 
@@ -295,8 +325,10 @@ async def mfa_enable(
         raise ConflictError("MFA is already enabled", code="mfa_already_enabled")
     if not user.mfa_secret:
         raise AppError("Start MFA setup first", code="mfa_setup_required")
-    if not _verify_totp(user.mfa_secret, otp):
+    step = _verify_totp(crypto.decrypt(settings, user.mfa_secret), otp, user.mfa_last_step)
+    if step is None:
         raise AppError("Invalid one-time code", code="invalid_otp")
+    user.mfa_last_step = step
     user.mfa_enabled_at = _now()
     sess = await session.get(UserSession, principal.session_id)
     if sess is None:

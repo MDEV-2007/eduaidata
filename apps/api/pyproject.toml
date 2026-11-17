@@ -24,6 +24,9 @@ dependencies = [
     "numpy>=2.1",
     "scipy>=1.14",
     "scikit-learn>=1.6",
+    "cryptography>=44",
+    "prometheus-client>=0.21",
+    "sentry-sdk>=2.19",
 ]
 
 [dependency-groups]
