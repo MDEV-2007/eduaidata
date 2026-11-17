@@ -42,9 +42,16 @@ class Timestamps:
 
 
 class Database:
-    def __init__(self, url: str, *, echo: bool = False) -> None:
+    def __init__(
+        self, url: str, *, echo: bool = False, pool_size: int = 20, max_overflow: int = 20
+    ) -> None:
         self.engine: AsyncEngine = create_async_engine(
-            url, echo=echo, pool_pre_ping=True, pool_size=10, max_overflow=10
+            url,
+            echo=echo,
+            pool_pre_ping=True,
+            pool_size=pool_size,
+            max_overflow=max_overflow,
+            pool_timeout=10,
         )
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 

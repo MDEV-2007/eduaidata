@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from eduintel.api.deps import PrincipalDep, SessionDep, UserContextDep
@@ -102,10 +102,12 @@ async def rotate(
 
 @router.get("/{key_id}/usage", response_model=list[UsageOut])
 async def key_usage(
+    request: Request,
     key_id: uuid.UUID,
     session: SessionDep,
     principal: PrincipalDep,
     days: Annotated[int, Query(ge=1, le=365)] = 30,
 ) -> list[UsageOut]:
+    await request.app.state.usage_buffer.flush(request.app.state.db.sessionmaker)
     rows = await service.usage(session, principal, key_id=key_id, days=days)
     return [UsageOut.model_validate(r) for r in rows]

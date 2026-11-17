@@ -36,6 +36,7 @@ from eduintel.core.db import Database
 from eduintel.core.security import hash_password
 from eduintel.main import create_app
 from eduintel.modules.api_keys.ratelimit import RateDecision
+from eduintel.modules.api_keys.service import UsageBuffer
 from eduintel.modules.identity.models import RoleAssignment, User
 from eduintel.modules.identity.rbac import Role
 from eduintel.modules.ingestion.storage import LocalObjectStore
@@ -114,6 +115,7 @@ def app(settings: Settings, db: Database) -> FastAPI:
     application.state.object_store = LocalObjectStore(Path(settings.local_store_path))
     application.state.job_queue = RecordingQueue()
     application.state.rate_limiter = MemoryRateLimiter()
+    application.state.usage_buffer = UsageBuffer()
     return application
 
 

@@ -10,9 +10,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from eduintel.core.errors import AppError, ConflictError, NotFoundError, PermissionDeniedError
 from eduintel.modules.api_keys.models import SCOPES, ApiKey, ApiUsageDaily
@@ -199,35 +199,54 @@ async def authenticate(session: AsyncSession, presented: str) -> ApiKey:
     return key
 
 
-async def record_usage(
-    session: AsyncSession,
-    *,
-    key_id: uuid.UUID,
-    endpoint: str,
-    status_code: int,
-    latency_ms: int,
-) -> None:
-    status_class = f"{status_code // 100}xx"
-    stmt = insert(ApiUsageDaily).values(
-        api_key_id=key_id,
-        day=date.today(),
-        endpoint=endpoint,
-        status_class=status_class,
-        requests=1,
-        total_latency_ms=latency_ms,
-    )
-    stmt = stmt.on_conflict_do_update(
-        index_elements=["api_key_id", "day", "endpoint", "status_class"],
-        set_={
-            "requests": ApiUsageDaily.requests + 1,
-            "total_latency_ms": ApiUsageDaily.total_latency_ms + latency_ms,
-        },
-    )
-    await session.execute(stmt)
-    key = await session.get(ApiKey, key_id)
-    if key is not None:
-        key.last_used_at = datetime.now(UTC)
-    await session.commit()
+class UsageBuffer:
+    """In-memory request counters flushed to PostgreSQL in batches.
+
+    Recording must not open a database session on the request path: the request's own
+    session is still checked out, and doing so exhausts the pool under load.
+    """
+
+    def __init__(self) -> None:
+        self._counts: dict[tuple[uuid.UUID, date, str, str], list[int]] = {}
+        self._last_used: dict[uuid.UUID, datetime] = {}
+
+    def add(self, *, key_id: uuid.UUID, endpoint: str, status_code: int, latency_ms: int) -> None:
+        bucket = (key_id, date.today(), endpoint, f"{status_code // 100}xx")
+        entry = self._counts.setdefault(bucket, [0, 0])
+        entry[0] += 1
+        entry[1] += latency_ms
+        self._last_used[key_id] = datetime.now(UTC)
+
+    async def flush(self, sessionmaker: async_sessionmaker[AsyncSession]) -> int:
+        counts, self._counts = self._counts, {}
+        last_used, self._last_used = self._last_used, {}
+        if not counts:
+            return 0
+        async with sessionmaker() as session:
+            for (key_id, day, endpoint, status_class), (requests, latency) in counts.items():
+                stmt = insert(ApiUsageDaily).values(
+                    api_key_id=key_id,
+                    day=day,
+                    endpoint=endpoint,
+                    status_class=status_class,
+                    requests=requests,
+                    total_latency_ms=latency,
+                )
+                await session.execute(
+                    stmt.on_conflict_do_update(
+                        index_elements=["api_key_id", "day", "endpoint", "status_class"],
+                        set_={
+                            "requests": ApiUsageDaily.requests + requests,
+                            "total_latency_ms": ApiUsageDaily.total_latency_ms + latency,
+                        },
+                    )
+                )
+            for key_id, when in last_used.items():
+                await session.execute(
+                    update(ApiKey).where(ApiKey.id == key_id).values(last_used_at=when)
+                )
+            await session.commit()
+        return len(counts)
 
 
 async def usage(

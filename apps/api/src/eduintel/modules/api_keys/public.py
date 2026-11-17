@@ -133,17 +133,12 @@ async def usage_middleware(
     if key_id is not None:
         route = request.scope.get("route")
         endpoint = getattr(route, "path", request.url.path)[len(PUBLIC_PREFIX) :] or "/"
-        try:
-            async with request.app.state.db.sessionmaker() as session:
-                await service.record_usage(
-                    session,
-                    key_id=key_id,
-                    endpoint=endpoint[:80],
-                    status_code=response.status_code,
-                    latency_ms=int((time.perf_counter() - started) * 1000),
-                )
-        except Exception:
-            logger.warning("usage accounting failed", exc_info=True)
+        request.app.state.usage_buffer.add(
+            key_id=key_id,
+            endpoint=endpoint[:80],
+            status_code=response.status_code,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
     return response
 
 

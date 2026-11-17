@@ -29,6 +29,7 @@ from eduintel.modules.api_keys.public import router as public_router
 from eduintel.modules.api_keys.public import usage_middleware
 from eduintel.modules.api_keys.ratelimit import RedisRateLimiter
 from eduintel.modules.api_keys.router import router as api_keys_router
+from eduintel.modules.api_keys.service import UsageBuffer
 from eduintel.modules.audit.router import router as audit_router
 from eduintel.modules.data_sources.router import router as sources_router
 from eduintel.modules.datasets.router import router as datasets_router
@@ -88,6 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db = Database(settings.database_url.get_secret_value())
+        app.state.usage_buffer = getattr(app.state, "usage_buffer", UsageBuffer())
+        flusher = asyncio.create_task(_flush_usage(app))
         gauges = (
             asyncio.create_task(gauge_loop(app.state.db.sessionmaker))
             if settings.metrics_enabled
@@ -104,6 +107,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            flusher.cancel()
+            await app.state.usage_buffer.flush(app.state.db.sessionmaker)
             if gauges is not None:
                 gauges.cancel()
             await queue.close()
@@ -124,13 +129,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     register_error_handlers(app)
 
-    init_sentry(settings, "api")
-    if settings.metrics_enabled:
-
-        @app.get("/metrics", include_in_schema=False)
-        async def metrics() -> Response:
-            # Internal only: nginx does not route /metrics; Prometheus scrapes api:8000.
-            return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+    _register_observability(app, settings)
 
     app.middleware("http")(usage_middleware)
     app.middleware("http")(request_context)
@@ -158,6 +157,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     _register_routes(app)
     _public_docs(app)
     return app
+
+
+def _register_observability(app: FastAPI, settings: Settings) -> None:
+    init_sentry(settings, "api")
+    if settings.metrics_enabled:
+
+        @app.get("/metrics", include_in_schema=False)
+        async def metrics() -> Response:
+            # Internal only: nginx does not route /metrics; Prometheus scrapes api:8000.
+            return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+async def _flush_usage(app: FastAPI) -> None:
+    while True:
+        await asyncio.sleep(10)
+        try:
+            await app.state.usage_buffer.flush(app.state.db.sessionmaker)
+        except Exception:
+            logger.warning("usage flush failed", exc_info=True)
 
 
 def _register_routes(app: FastAPI) -> None:
