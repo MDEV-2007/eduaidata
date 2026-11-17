@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import getpass
+import json
 import logging
 import os
 import sys
@@ -16,6 +17,9 @@ from sqlalchemy import select
 
 from eduintel import models as _models  # noqa: F401
 from eduintel import synthetic
+from eduintel.backup import restore as backup_restore
+from eduintel.backup import scheduler as backup_scheduler
+from eduintel.backup import service as backup_service
 from eduintel.core import crypto
 from eduintel.core.config import get_settings
 from eduintel.core.db import Database
@@ -128,7 +132,44 @@ def _generate_synthetic(out: str, seed: int, learners: int, months: int) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:
+def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
+    settings = get_settings()
+    if args.backup_cmd == "keygen":
+        path = backup_service.keyring(settings).create(args.key_id)
+        print(
+            f"Created {path}. Copy this file to a password manager or offline medium NOW: "
+            "without it no backup made with this key can ever be restored."
+        )
+        return 0
+    if args.backup_cmd == "scheduler":
+        asyncio.run(backup_scheduler.run_forever(settings))
+        return 0
+    if args.backup_cmd == "run":
+        print(json.dumps(asyncio.run(backup_service.run_backup(settings, args.kind)), indent=2))
+        return 0
+    if args.backup_cmd == "list":
+        for b in backup_service.registry(settings).recent(limit=args.limit):
+            print(
+                f"{b['id']}  {b['status']:<15} chunks={b['chunk_count']} "
+                f"size={b['archive_size']} local={b['local_present']} "
+                f"restore_tested={b['restore_tested_at'] or '-'}"
+            )
+        return 0
+    if args.backup_cmd == "restore":
+        if args.mode == "replace":
+            if not args.i_understand_this_overwrites_live_data:
+                print("Refusing: pass --i-understand-this-overwrites-live-data", file=sys.stderr)
+                return 2
+            pre = asyncio.run(backup_service.run_backup(settings, "pre-restore"))
+            print(f"Pre-restore backup verified: {pre['backup_id']}")
+        result = asyncio.run(backup_restore.restore(settings, args.backup_id, args.mode))
+        print(json.dumps(result, indent=2))
+        return 0
+    print(json.dumps(backup_service.storage_report(settings), indent=2))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911
     parser = argparse.ArgumentParser(prog="eduintel")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate-clickhouse", help="Apply pending ClickHouse migrations")
@@ -143,6 +184,20 @@ def main(argv: list[str] | None = None) -> int:
     gen.add_argument("--seed", type=int, default=7)
     gen.add_argument("--learners", type=int, default=400)
     gen.add_argument("--months", type=int, default=6)
+    backup = sub.add_parser("backup", help="Backups: keygen | run | list | restore | storage")
+    bsub = backup.add_subparsers(dest="backup_cmd", required=True)
+    keygen = bsub.add_parser("keygen")
+    keygen.add_argument("key_id")
+    run = bsub.add_parser("run")
+    run.add_argument("--kind", choices=["daily", "weekly", "monthly", "manual"], default="manual")
+    listing = bsub.add_parser("list")
+    listing.add_argument("--limit", type=int, default=20)
+    rest = bsub.add_parser("restore")
+    rest.add_argument("backup_id")
+    rest.add_argument("--mode", choices=["scratch", "replace"], default="scratch")
+    rest.add_argument("--i-understand-this-overwrites-live-data", action="store_true")
+    bsub.add_parser("storage")
+    bsub.add_parser("scheduler", help="Run overdue backups forever (backup container)")
     args = parser.parse_args(argv)
 
     if args.command == "generate-synthetic":  # needs no settings or database
@@ -152,6 +207,8 @@ def main(argv: list[str] | None = None) -> int:
         logging.basicConfig(stream=sys.stderr, level=logging.WARNING)  # stdout carries the tar
     else:
         configure_logging(get_settings().log_level)
+    if args.command == "backup":
+        return _backup_command(args)
     if args.command == "migrate-clickhouse":
         return _migrate_clickhouse()
     if args.command == "encrypt-secrets":

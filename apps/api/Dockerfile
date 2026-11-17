@@ -20,3 +20,10 @@ EXPOSE 8000
 # Only nginx can reach the api on the private network, so proxy headers are trusted.
 CMD ["uvicorn", "eduintel.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", \
      "--proxy-headers", "--forwarded-allow-ips", "*", "--no-server-header"]
+
+# Backup service image: same app plus PostgreSQL 16 client tools (pg_dump >= server).
+FROM base AS backup
+USER root
+RUN apt-get update     && apt-get install -y --no-install-recommends ca-certificates curl gnupg     && install -d /usr/share/postgresql-common/pgdg     && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc          https://www.postgresql.org/media/keys/ACCC4CF8.asc     && . /etc/os-release     && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main"          > /etc/apt/sources.list.d/pgdg.list     && apt-get update     && apt-get install -y --no-install-recommends postgresql-client-16     && apt-get purge -y curl gnupg && apt-get autoremove -y     && rm -rf /var/lib/apt/lists/*
+USER eduintel
+CMD ["eduintel", "backup", "scheduler"]

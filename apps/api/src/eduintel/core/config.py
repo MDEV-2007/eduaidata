@@ -75,6 +75,17 @@ class Settings(BaseSettings):
     sentry_dsn: SecretStr | None = None
     metrics_enabled: bool = True
 
+    # --- Backups and local storage (docs/BACKUP_STRATEGY.md, STORAGE_STRATEGY.md)
+    backup_root: str = "/backups"
+    backup_keyring: str = "/keys"
+    backup_key_id: str = "k1"
+    backup_chunk_mib: int = Field(default=19, ge=1, le=1900)  # Bot API download limit is 20 MB
+    backup_zstd_level: int = Field(default=3, ge=1, le=19)
+    backup_local_keep: int = Field(default=2, ge=1)
+    backup_min_free_gib: float = Field(default=2.0, gt=0)
+    disk_warning_gib: float = Field(default=20.0, gt=0)
+    disk_critical_gib: float = Field(default=5.0, gt=0)
+
     @field_validator("jwt_secret")
     @classmethod
     def _jwt_secret_strength(cls, value: SecretStr) -> SecretStr:

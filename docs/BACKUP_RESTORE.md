@@ -1,5 +1,9 @@
 # Backup & Restore
 
+> **Legacy.** `scripts/backup.sh` / `restore.sh` are superseded by Backup v2
+> (docs/BACKUP_STRATEGY.md, docs/DISASTER_RECOVERY.md). Keep them only to restore
+> archives made before 2026-11-17.
+
 ## What is backed up
 
 | Data | How | Why |

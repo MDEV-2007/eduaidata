@@ -34,7 +34,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - ./infrastructure/clickhouse/backups.xml:/etc/clickhouse-server/config.d/backups.xml:ro
-      - ./var/backups/clickhouse:/backups
+      - ${EI_BACKUP_HOST_DIR:-./var/backups}/clickhouse:/backups
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
       interval: 5s
@@ -76,7 +76,7 @@ services:
 
   migrate:
     <<: *api-env
-    build: { context: apps/api }
+    build: { context: apps/api, target: base }
     command: ["sh", "-c", "alembic upgrade head && eduintel migrate-clickhouse"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -85,7 +85,7 @@ services:
 
   api:
     <<: *api-env
-    build: { context: apps/api }
+    build: { context: apps/api, target: base }
     restart: unless-stopped
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -99,13 +99,29 @@ services:
 
   worker:
     <<: *api-env
-    build: { context: apps/api }
+    build: { context: apps/api, target: base }
     restart: unless-stopped
     command: ["arq", "eduintel.worker.WorkerSettings"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       objectstore: { condition: service_healthy }
+
+  backup:
+    <<: *api-env
+    build: { context: apps/api, target: backup }
+    restart: unless-stopped
+    # Root inside this container only: it must read and remove the files ClickHouse writes
+    # into the shared backup area as its own user. No ports, private network only.
+    user: "0:0"
+    environment:
+      EI_BACKUP_ROOT: /backups
+      EI_BACKUP_KEYRING: /keys
+    volumes:
+      - ${EI_BACKUP_HOST_DIR:-./var/backups}:/backups
+      - ${EI_KEYRING_HOST_DIR:-./var/keys}:/keys:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   dashboard:
     build:
