@@ -25,7 +25,7 @@ export default function QuestionsPage() {
       {questions.data?.data ? (
         <Panel
           title={`Questions (${rows.length}, ${flagged} flagged for review)`}
-          description="Discrimination: item–total correlation from 50+ responses per month. Formal IRT calibration arrives with EduAI."
+          description="Discrimination: item–total correlation from 50+ responses per month. IRT difficulty (logits, higher = harder) comes from the deployed Rasch calibration."
         >
           <div className="mb-4 w-48">
             <Label htmlFor="q-order">Order</Label>
@@ -35,8 +35,8 @@ export default function QuestionsPage() {
               <option value="discrimination">Lowest discrimination</option>
             </Select>
           </div>
-          <Table head={["Question", "Subject", "Topic", "Responses", "Correct", "Unanswered", "Time (approx.)", "Discrimination", "Flags"]}>
-            {rows.length === 0 ? <EmptyRow colSpan={9}>No question has enough learners in this slice.</EmptyRow> : null}
+          <Table head={["Question", "Subject", "Topic", "Responses", "Correct", "Unanswered", "Time (approx.)", "Discrimination", "IRT difficulty", "Flags"]}>
+            {rows.length === 0 ? <EmptyRow colSpan={10}>No question has enough learners in this slice.</EmptyRow> : null}
             {rows.map((q) => (
               <tr key={q.question_id}>
                 <Td className="font-medium text-slate-900">{q.question}</Td>
@@ -49,6 +49,16 @@ export default function QuestionsPage() {
                   {q.response_time_ms_approx === null ? "—" : `${Math.round(q.response_time_ms_approx / 1000)} s`}
                 </Td>
                 <Td className="tabular-nums">{q.discrimination_index ?? "—"}</Td>
+                <Td className="tabular-nums">
+                  {q.irt_difficulty === null ? (
+                    <span className="text-slate-400">uncalibrated</span>
+                  ) : (
+                    <span title={`SE ${q.irt_standard_error ?? "—"}`}>
+                      {q.irt_difficulty.toFixed(2)}
+                      {q.calibration_status === "misfit" ? " (misfit)" : ""}
+                    </span>
+                  )}
+                </Td>
                 <Td>
                   <span className="flex flex-wrap gap-1">
                     {q.flags.map((f) => (

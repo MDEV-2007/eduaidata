@@ -34,7 +34,7 @@ export default function DatasetsPage() {
       <Card>
         <CardHeader
           title="Catalog"
-          description="Silver is restricted row-level data. Gold is aggregated and suppressed, and is published only after review."
+          description="Silver is restricted row-level data; approving a silver version only allows ML training on it. Gold is aggregated and suppressed, and is published only after review."
         />
         {datasets.error ? (
           <div className="p-5">
@@ -61,6 +61,11 @@ export default function DatasetsPage() {
                   <Td>{v ? <Badge tone={PRIVACY_TONE[v.privacy_status]}>{v.privacy_status.replace("_", " ")}</Badge> : "—"}</Td>
                   <Td className="whitespace-nowrap">{formatDate(v?.created_at ?? null)}</Td>
                   <Td className="whitespace-nowrap text-right">
+                    {canPromote && d.layer === "silver" && v?.privacy_status === "restricted" ? (
+                      <Button variant="secondary" onClick={() => review.mutate({ id: v.id, approve: true })} disabled={review.isPending}>
+                        Approve for ML
+                      </Button>
+                    ) : null}
                     {canPromote && v?.privacy_status === "pending_review" ? (
                       <span className="inline-flex gap-2">
                         <Button variant="secondary" onClick={() => review.mutate({ id: v.id, approve: true })} disabled={review.isPending}>

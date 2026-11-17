@@ -85,6 +85,9 @@ export interface QuestionRow {
   unanswered_rate: number | null;
   response_time_ms_approx: number | null;
   discrimination_index: number | null;
+  irt_difficulty: number | null;
+  irt_standard_error: number | null;
+  calibration_status: "calibrated" | "misfit" | "uncalibrated";
   flags: string[];
 }
 

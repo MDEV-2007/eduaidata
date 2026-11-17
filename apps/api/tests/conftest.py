@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import tempfile
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -73,7 +74,14 @@ async def _create_database(database_url: str) -> AsyncIterator[None]:
 
 
 @pytest.fixture(scope="session")
-def settings(database_url: str) -> Settings:
+def store_dir() -> Iterator[Path]:
+    path = Path(tempfile.mkdtemp(prefix="ei-test-store-"))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)  # uploads and model artifacts of this run
+
+
+@pytest.fixture(scope="session")
+def settings(database_url: str, store_dir: Path) -> Settings:
     return Settings(
         environment=Environment.TEST,
         database_url=SecretStr(database_url),
@@ -85,7 +93,7 @@ def settings(database_url: str) -> Settings:
         clickhouse_password=SecretStr(os.environ.get("EI_TEST_CLICKHOUSE_PASSWORD", "")),
         login_max_failed_attempts=3,
         object_store=ObjectStoreKind.LOCAL,
-        local_store_path=str(Path(tempfile.mkdtemp(prefix="ei-test-store-"))),
+        local_store_path=str(store_dir),
         import_chunk_rows=700,
         code_version="test",
     )

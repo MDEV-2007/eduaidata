@@ -27,6 +27,10 @@ const NAV: { section: string | null; items: NavItem[] }[] = [
     ],
   },
   {
+    section: "AI & ML",
+    items: [{ href: "/ml", label: "Models", permission: "gold:read" }],
+  },
+  {
     section: "Data Platform",
     items: [
       { href: "/sources", label: "Sources", permission: "source:manage" },
