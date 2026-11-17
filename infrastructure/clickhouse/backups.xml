@@ -1,0 +1,6 @@
+<clickhouse>
+    <!-- BACKUP ... TO File('<name>/') writes under /backups (bind-mounted to var/backups/clickhouse). -->
+    <backups>
+        <allowed_path>/backups/</allowed_path>
+    </backups>
+</clickhouse>

@@ -30,6 +30,7 @@ class ObjectStore(Protocol):
     async def put_file(self, key: str, path: Path) -> None: ...
     async def download(self, key: str, destination: Path) -> None: ...
     async def delete(self, key: str) -> None: ...
+    async def list_keys(self, prefix: str) -> list[str]: ...
 
 
 class LocalObjectStore:
@@ -55,6 +56,12 @@ class LocalObjectStore:
 
     async def delete(self, key: str) -> None:
         self._path(key).unlink(missing_ok=True)
+
+    async def list_keys(self, prefix: str) -> list[str]:
+        base = self.root / prefix
+        if not base.exists():
+            return []
+        return sorted(p.relative_to(self.root).as_posix() for p in base.rglob("*") if p.is_file())
 
 
 class S3ObjectStore:
@@ -91,6 +98,12 @@ class S3ObjectStore:
         await asyncio.to_thread(
             self.client.fget_object, self.bucket, _check_key(key), str(destination)
         )
+
+    async def list_keys(self, prefix: str) -> list[str]:
+        objects = await asyncio.to_thread(
+            lambda: list(self.client.list_objects(self.bucket, prefix=prefix, recursive=True))
+        )
+        return sorted(str(o.object_name) for o in objects)
 
     async def delete(self, key: str) -> None:
         try:
