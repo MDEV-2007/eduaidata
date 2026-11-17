@@ -17,11 +17,12 @@ from sqlalchemy import select
 
 from eduintel import models as _models  # noqa: F401
 from eduintel import synthetic
+from eduintel.backup import archival, telegram
 from eduintel.backup import restore as backup_restore
 from eduintel.backup import scheduler as backup_scheduler
 from eduintel.backup import service as backup_service
 from eduintel.core import crypto
-from eduintel.core.config import get_settings
+from eduintel.core.config import Settings, get_settings
 from eduintel.core.db import Database
 from eduintel.core.errors import AppError
 from eduintel.core.logging import configure_logging
@@ -132,6 +133,33 @@ def _generate_synthetic(out: str, seed: int, learners: int, months: int) -> int:
     return 0
 
 
+async def _telegram_command(settings: Settings, args: argparse.Namespace) -> int:
+    client = telegram.client_from(settings)
+    reg = backup_service.registry(settings)
+    try:
+        if args.backup_cmd == "telegram-check":
+            me = await client.get_me()
+            chat = await client.get_chat(settings.telegram_chat_id or "")
+            print(
+                f"Bot @{me.get('username')} can reach chat type={chat.get('type')} "
+                f"public={'yes' if chat.get('username') else 'no'}"
+            )
+            if chat.get("username"):
+                print("WARNING: the archive channel is public; make it private.", file=sys.stderr)
+                return 1
+            return 0
+        if args.backup_cmd == "fetch":
+            result = await archival.fetch_backup(settings, client, reg, args.backup_id)
+        elif args.backup_id == "pending":
+            result = {"archived": await archival.archive_pending(settings, client, reg)}
+        else:
+            result = await archival.archive_backup(settings, client, reg, args.backup_id)
+        print(json.dumps(result, indent=2))
+        return 0
+    finally:
+        await client.aclose()
+
+
 def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
     settings = get_settings()
     if args.backup_cmd == "keygen":
@@ -155,7 +183,21 @@ def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
                 f"restore_tested={b['restore_tested_at'] or '-'}"
             )
         return 0
+    if args.backup_cmd in ("archive", "fetch", "telegram-check"):
+        return asyncio.run(_telegram_command(settings, args))
+    if args.backup_cmd == "import-index":
+        index = json.loads(Path(args.path).read_text())
+        backup_id = archival.import_index(backup_service.registry(settings), index)
+        print(f"Registered {backup_id}; run 'eduintel backup fetch {backup_id}' to download it.")
+        return 0
     if args.backup_cmd == "restore":
+        backup = backup_service.registry(settings).get(args.backup_id)
+        if backup and not backup["local_present"] and settings.telegram_enabled:
+            asyncio.run(
+                _telegram_command(
+                    settings, argparse.Namespace(backup_cmd="fetch", backup_id=args.backup_id)
+                )
+            )
         if args.mode == "replace":
             if not args.i_understand_this_overwrites_live_data:
                 print("Refusing: pass --i-understand-this-overwrites-live-data", file=sys.stderr)
@@ -184,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911
     gen.add_argument("--seed", type=int, default=7)
     gen.add_argument("--learners", type=int, default=400)
     gen.add_argument("--months", type=int, default=6)
-    backup = sub.add_parser("backup", help="Backups: keygen | run | list | restore | storage")
+    backup = sub.add_parser("backup", help="Backups: keygen, run, list, restore, archive, fetch")
     bsub = backup.add_subparsers(dest="backup_cmd", required=True)
     keygen = bsub.add_parser("keygen")
     keygen.add_argument("key_id")
@@ -197,6 +239,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911
     rest.add_argument("--mode", choices=["scratch", "replace"], default="scratch")
     rest.add_argument("--i-understand-this-overwrites-live-data", action="store_true")
     bsub.add_parser("storage")
+    arch = bsub.add_parser("archive", help="Upload + verify a backup on Telegram ('pending' = all)")
+    arch.add_argument("backup_id")
+    fetch = bsub.add_parser("fetch", help="Download an archived backup from Telegram")
+    fetch.add_argument("backup_id")
+    imp = bsub.add_parser("import-index", help="Register a backup from its Telegram index file")
+    imp.add_argument("path")
+    bsub.add_parser("telegram-check", help="Check bot token and channel access")
     bsub.add_parser("scheduler", help="Run overdue backups forever (backup container)")
     args = parser.parse_args(argv)
 

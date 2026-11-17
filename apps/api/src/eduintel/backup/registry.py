@@ -149,6 +149,58 @@ class Registry:
                 (now(), backup_id, idx),
             )
 
+    def clear_upload(self, backup_id: str, idx: int) -> None:
+        """Forget a remote chunk that failed verification so it is uploaded again."""
+        with self._connect() as db:
+            db.execute(
+                "UPDATE chunks SET telegram_message_id = NULL, telegram_file_id = NULL, "
+                "uploaded_at = NULL, verified_at = NULL WHERE backup_id = ? AND idx = ?",
+                (backup_id, idx),
+            )
+
+    def import_backup(self, manifest: dict[str, Any], chunks: list[Chunk], status: str) -> None:
+        """Register a backup from its off-site index (registry rebuild after data loss)."""
+        backup_id = manifest["backup_id"]
+        if self.get(backup_id) is not None:
+            raise ValueError(f"backup {backup_id} is already registered")
+        with self._connect() as db:
+            db.execute(
+                "INSERT INTO backups (id, kind, created_at, status, app_version, key_id, "
+                "archive_size, archive_sha256, plain_size, chunk_size, chunk_count, manifest, "
+                "local_present, verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                (
+                    backup_id,
+                    manifest["kind"],
+                    manifest["created_at"],
+                    status,
+                    manifest["app_version"],
+                    manifest["encryption"]["key_id"],
+                    manifest["archive_size"],
+                    manifest["archive_sha256"],
+                    manifest["plain_size"],
+                    manifest["chunk_size"],
+                    manifest["chunk_count"],
+                    json.dumps(manifest),
+                    now(),
+                ),
+            )
+            db.executemany(
+                "INSERT INTO chunks (backup_id, idx, size, sha256, telegram_message_id, "
+                "telegram_file_id, verified_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        backup_id,
+                        c.idx,
+                        c.size,
+                        c.sha256,
+                        c.telegram_message_id,
+                        c.telegram_file_id,
+                        c.verified_at,
+                    )
+                    for c in chunks
+                ],
+            )
+
     def add_copy(self, backup_id: str, destination: str, location: str) -> None:
         with self._connect() as db:
             db.execute(

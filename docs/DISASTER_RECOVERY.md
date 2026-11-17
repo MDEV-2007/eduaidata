@@ -30,11 +30,12 @@ Stop `api` and `worker` before replacing, start them after.
 
 1. Install Docker, clone the repository, create `.env` from `.env.example`.
 2. Put the key file(s) from the offline copy into `EI_KEYRING_HOST_DIR`.
-3. Copy the backup's chunks and `<id>.manifest.json` into
-   `EI_BACKUP_HOST_DIR/archives/<id>/` (from external disk or, once Telegram archival
-   exists, downloaded from the private channel).
-4. `docker compose up -d` (migrations run), then register the backup from its manifest
-   (planned: `eduintel backup import-manifest`) and run a `replace` restore.
+3. From an external disk: copy the backup's chunks and `<id>.manifest.json` into
+   `EI_BACKUP_HOST_DIR/archives/<id>/`. From Telegram: save `<id>.index.json` from the
+   private channel (chunks are downloaded in step 4).
+4. `docker compose up -d` (migrations run). If the chunks come from Telegram, register the
+   backup with `eduintel backup import-index <id>.index.json` (docs/TELEGRAM_ARCHIVAL.md);
+   then run a `replace` restore (it downloads and verifies missing chunks first).
 
 ## Failure handling
 

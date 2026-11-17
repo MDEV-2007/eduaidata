@@ -1,4 +1,4 @@
-"""Backup scheduler for the ``backup`` container (``eduintel backup-scheduler``).
+"""Backup scheduler for the ``backup`` container (``eduintel backup scheduler``).
 
 Catch-up semantics suit a laptop that is often off: on start and every 15 minutes it
 checks the registry and runs whatever is overdue, rather than relying on a wall-clock
@@ -7,6 +7,9 @@ trigger that is missed while the machine sleeps.
 - daily: last verified backup older than 24 h
 - weekly: none of kind weekly in 7 days (replaces that day's daily)
 - monthly: none of kind monthly in the current month (replaces weekly/daily)
+
+When Telegram is configured, every verified backup is archived (and interrupted uploads
+resumed) on the same loop, the bot answers admin commands, and failures are notified.
 """
 
 from __future__ import annotations
@@ -14,10 +17,13 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from eduintel.backup import service
+from eduintel.backup import archival, service
+from eduintel.backup.bot import Bot, Notifier
 from eduintel.backup.registry import Registry
-from eduintel.backup.storage import InsufficientSpaceError
+from eduintel.backup.storage import DiskLevel, InsufficientSpaceError
+from eduintel.backup.telegram import TelegramClient, client_from
 from eduintel.core.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -47,16 +53,74 @@ def due_kind(reg: Registry, now: datetime) -> str | None:
     return None
 
 
-async def run_forever(settings: Settings) -> None:
-    reg = service.registry(settings)
-    while True:
-        kind = due_kind(reg, datetime.now(UTC))
+class Runner:
+    def __init__(self, settings: Settings, client: TelegramClient | None) -> None:
+        self.settings = settings
+        self.client = client
+        self.reg = service.registry(settings)
+        self.lock = asyncio.Lock()
+        self.notifier = Notifier(settings, client)
+
+    async def backup_and_archive(self, kind: str) -> dict[str, Any]:
+        async with self.lock:
+            result = await service.run_backup(self.settings, kind)
+            if self.client is not None:
+                archived = await archival.archive_backup(
+                    self.settings, self.client, self.reg, result["backup_id"]
+                )
+                result["chunks"] = archived["chunks"]
+            return result
+
+    async def tick(self) -> None:
+        kind = due_kind(self.reg, datetime.now(UTC))
         if kind:
             try:
-                result = await service.run_backup(settings, kind)
+                result = await self.backup_and_archive(kind)
                 logger.info("scheduled backup done", extra=result)
+                await self.notifier.send(
+                    f"Backup {result['backup_id']} ({kind}) verified"
+                    + (" and archived" if self.client else "")
+                    + f": {result['chunks']} chunks, ratio {result['ratio']}."
+                )
             except InsufficientSpaceError as exc:
                 logger.error("backup skipped: low disk space", extra={"error": str(exc)})
-            except Exception:
+                await self.notifier.send(f"Backup skipped: {exc}", key="space")
+            except Exception as exc:
                 logger.exception("scheduled backup failed")
-        await asyncio.sleep(CHECK_SECONDS)
+                await self.notifier.send(
+                    f"Backup or upload FAILED: {type(exc).__name__}: {exc}"[:500], key="failed"
+                )
+        if self.client is not None and not self.lock.locked():
+            try:
+                async with self.lock:
+                    resumed = await archival.archive_pending(self.settings, self.client, self.reg)
+                for r in resumed:
+                    await self.notifier.send(f"Resumed upload completed: {r['backup_id']}.")
+            except Exception as exc:
+                logger.exception("resuming uploads failed")
+                await self.notifier.send(
+                    f"Archive incomplete, will retry: {exc}"[:500], key="incomplete"
+                )
+        await self._health()
+
+    async def _health(self) -> None:
+        report = service.storage_report(self.settings)
+        if report["disk"]["level"] == DiskLevel.CRITICAL.value:
+            await self.notifier.send("Local disk space is critically low.", key="disk")
+        if archival.overdue(self.reg, datetime.now(UTC)):
+            await self.notifier.send("No verified backup in the last 48 hours.", key="overdue")
+
+    async def loop(self) -> None:
+        while True:
+            await self.tick()
+            await asyncio.sleep(CHECK_SECONDS)
+
+
+async def run_forever(settings: Settings) -> None:
+    client = client_from(settings) if settings.telegram_enabled else None
+    runner = Runner(settings, client)
+    tasks = [runner.loop()]
+    if client is not None and settings.telegram_admins:
+        bot = Bot(settings, client, runner.notifier, runner.lock, runner.backup_and_archive)
+        tasks.append(bot.run())
+    await asyncio.gather(*tasks)

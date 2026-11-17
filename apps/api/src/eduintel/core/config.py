@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -85,6 +85,27 @@ class Settings(BaseSettings):
     backup_min_free_gib: float = Field(default=2.0, gt=0)
     disk_warning_gib: float = Field(default=20.0, gt=0)
     disk_critical_gib: float = Field(default=5.0, gt=0)
+
+    # --- Telegram off-site archival (docs/TELEGRAM_ARCHIVAL.md). Bot API only.
+    telegram_bot_token: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices("EI_TELEGRAM_BOT_TOKEN", "TELEGRAM_BOT_TOKEN")
+    )
+    telegram_chat_id: str | None = Field(
+        default=None, validation_alias=AliasChoices("EI_TELEGRAM_CHAT_ID", "CHAT_ID")
+    )
+    telegram_admin_ids: str = ""  # comma-separated Telegram user ids allowed to run commands
+    telegram_api_base: str = "https://api.telegram.org"
+    telegram_keep_daily: int = Field(default=7, ge=1)
+    telegram_keep_weekly: int = Field(default=4, ge=1)
+    telegram_keep_monthly: int = Field(default=12, ge=1)
+
+    @property
+    def telegram_enabled(self) -> bool:
+        return bool(self.telegram_bot_token and self.telegram_chat_id)
+
+    @property
+    def telegram_admins(self) -> frozenset[int]:
+        return frozenset(int(x) for x in self.telegram_admin_ids.split(",") if x.strip())
 
     @field_validator("jwt_secret")
     @classmethod

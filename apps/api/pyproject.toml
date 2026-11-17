@@ -28,13 +28,13 @@ dependencies = [
     "zstandard>=0.23",
     "prometheus-client>=0.21",
     "sentry-sdk>=2.19",
+    "httpx>=0.28",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
-    "httpx>=0.28",
     "ruff>=0.8",
     "mypy>=1.13",
     "import-linter>=2.1",
@@ -63,7 +63,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106", "PLR2004"]
 "migrations/**" = ["E501"]
-"src/eduintel/backup/*.py" = ["S603", "S607", "S608"]  # pg_dump/psql from PATH; constant identifiers
+"src/eduintel/backup/*.py" = ["S603", "S607", "S608", "ASYNC240"]  # pg_dump/psql from PATH; constant identifiers
 "src/eduintel/synthetic.py" = ["S311"]  # not security-relevant randomness
 "src/eduintel/modules/warehouse/gold.py" = ["S608"]  # SQL built only from constants
 "src/eduintel/modules/analytics/service.py" = ["S608"]  # fixed identifiers; values bound
@@ -75,6 +75,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 "tests/test_public_api.py" = ["F811"]
 "tests/test_semantic.py" = ["F811"]
 "tests/test_assistant.py" = ["F811"]
+"tests/test_telegram.py" = ["F811"]
 "src/eduintel/modules/assistant/intents.py" = ["RUF001"]  # Uzbek apostrophe variants
 
 [tool.mypy]
