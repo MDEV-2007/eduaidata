@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import tempfile
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pyotp
@@ -28,12 +30,13 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from eduintel.core.config import Environment, Settings
+from eduintel.core.config import Environment, ObjectStoreKind, Settings
 from eduintel.core.db import Database
 from eduintel.core.security import hash_password
 from eduintel.main import create_app
 from eduintel.modules.identity.models import RoleAssignment, User
 from eduintel.modules.identity.rbac import Role
+from eduintel.modules.ingestion.storage import LocalObjectStore
 from eduintel.modules.organizations.models import Organization
 
 API_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -81,6 +84,10 @@ def settings(database_url: str) -> Settings:
         clickhouse_user=os.environ.get("EI_TEST_CLICKHOUSE_USER", "default"),
         clickhouse_password=SecretStr(os.environ.get("EI_TEST_CLICKHOUSE_PASSWORD", "")),
         login_max_failed_attempts=3,
+        object_store=ObjectStoreKind.LOCAL,
+        local_store_path=str(Path(tempfile.mkdtemp(prefix="ei-test-store-"))),
+        import_chunk_rows=700,
+        code_version="test",
     )
 
 
@@ -95,7 +102,19 @@ async def db(settings: Settings, _create_database: None) -> AsyncIterator[Databa
 def app(settings: Settings, db: Database) -> FastAPI:
     application = create_app(settings)
     application.state.db = db  # ASGITransport does not run lifespan
+    application.state.object_store = LocalObjectStore(Path(settings.local_store_path))
+    application.state.job_queue = RecordingQueue()
     return application
+
+
+class RecordingQueue:
+    """Collects enqueued job IDs; tests run the pipeline explicitly."""
+
+    def __init__(self) -> None:
+        self.enqueued: list[uuid.UUID] = []
+
+    async def enqueue_import(self, job_id: uuid.UUID) -> None:
+        self.enqueued.append(job_id)
 
 
 @pytest.fixture

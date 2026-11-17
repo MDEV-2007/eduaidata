@@ -1,0 +1,99 @@
+"""arq worker: import processing plus housekeeping crons.
+
+Run: ``arq eduintel.worker.WorkerSettings``
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any, ClassVar
+
+from arq import cron
+from arq.connections import RedisSettings
+from arq.worker import func
+from sqlalchemy import select
+
+from eduintel.core.config import get_settings
+from eduintel.core.db import Database
+from eduintel.core.logging import configure_logging
+from eduintel.modules.ingestion.models import ImportJob, JobStatus
+from eduintel.modules.ingestion.pipeline import PipelineDeps, process_import
+from eduintel.modules.ingestion.queue import PROCESS_IMPORT, ArqJobQueue
+from eduintel.modules.ingestion.storage import build_object_store
+from eduintel.modules.warehouse.gold import get_async_client
+
+logger = logging.getLogger("eduintel.worker")
+_settings = get_settings()
+
+
+async def startup(ctx: dict[str, Any]) -> None:
+    configure_logging(_settings.log_level)
+    db = Database(_settings.database_url.get_secret_value())
+    ctx["db"] = db
+    ctx["queue"] = ArqJobQueue(_settings.redis_url.get_secret_value())
+    ctx["deps"] = PipelineDeps(
+        settings=_settings,
+        sessionmaker=db.sessionmaker,
+        store=build_object_store(_settings),
+        clickhouse=await get_async_client(_settings),
+    )
+
+
+async def shutdown(ctx: dict[str, Any]) -> None:
+    await ctx["queue"].close()
+    await ctx["db"].dispose()
+
+
+async def process_import_task(ctx: dict[str, Any], job_id: str) -> None:
+    await process_import(ctx["deps"], uuid.UUID(job_id))
+
+
+async def sweep_pending(ctx: dict[str, Any]) -> None:
+    """Re-enqueue jobs stuck in pending (e.g. API could not reach Redis)."""
+    cutoff = datetime.now(UTC) - timedelta(minutes=2)
+    async with ctx["db"].sessionmaker() as session:
+        ids = (
+            await session.scalars(
+                select(ImportJob.id)
+                .where(ImportJob.status == JobStatus.PENDING.value, ImportJob.created_at < cutoff)
+                .limit(100)
+            )
+        ).all()
+    for job_id in ids:
+        await ctx["queue"].enqueue_import(job_id)
+
+
+async def mark_expired_files(ctx: dict[str, Any]) -> None:
+    """Raw uploads expire after N days (bucket lifecycle / local delete); record it."""
+    deps: PipelineDeps = ctx["deps"]
+    cutoff = datetime.now(UTC) - timedelta(days=_settings.upload_retention_days)
+    async with ctx["db"].sessionmaker() as session:
+        jobs = (
+            await session.scalars(
+                select(ImportJob)
+                .where(ImportJob.file_deleted_at.is_(None), ImportJob.created_at < cutoff)
+                .limit(500)
+            )
+        ).all()
+        for job in jobs:
+            await deps.store.delete(job.file_key)
+            job.file_deleted_at = datetime.now(UTC)
+        await session.commit()
+    if jobs:
+        logger.info("expired uploads removed", extra={"count": len(jobs)})
+
+
+class WorkerSettings:
+    functions: ClassVar[list[Any]] = [func(process_import_task, name=PROCESS_IMPORT)]
+    cron_jobs: ClassVar[list[Any]] = [
+        cron(sweep_pending, minute=set(range(0, 60, 2)), run_at_startup=True),
+        cron(mark_expired_files, hour={3}, minute={15}),
+    ]
+    on_startup = startup
+    on_shutdown = shutdown
+    redis_settings = RedisSettings.from_dsn(_settings.redis_url.get_secret_value())
+    job_timeout = 3600
+    max_tries = 3
+    max_jobs = 4

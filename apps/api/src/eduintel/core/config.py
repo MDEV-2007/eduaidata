@@ -16,6 +16,11 @@ class Environment(StrEnum):
     PRODUCTION = "production"
 
 
+class ObjectStoreKind(StrEnum):
+    S3 = "s3"  # MinIO or any S3-compatible store
+    LOCAL = "local"  # filesystem directory; single-host development and tests
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="EI_", env_file=".env", extra="ignore")
 
@@ -45,6 +50,22 @@ class Settings(BaseSettings):
 
     require_mfa_for_privileged: bool = True
     mfa_issuer: str = "EduIntelligence"
+
+    # --- Data platform (Phase 2)
+    code_version: str = Field(default="dev", description="Git SHA recorded in dataset lineage")
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
+    object_store: ObjectStoreKind = ObjectStoreKind.S3
+    s3_endpoint: str = "localhost:9000"
+    s3_access_key: SecretStr = SecretStr("")
+    s3_secret_key: SecretStr = SecretStr("")
+    s3_bucket: str = "eduintel-quarantine"
+    s3_secure: bool = False
+    local_store_path: str = "./var/object-store"
+    upload_max_mb: int = Field(default=200, ge=1, le=2048)
+    upload_retention_days: int = Field(default=7, ge=1)
+    import_chunk_rows: int = Field(default=50_000, ge=100)
+    import_max_reject_ratio: float = Field(default=0.02, ge=0, le=1)
+    gold_min_cell_size: int = Field(default=10, ge=2)
 
     @field_validator("jwt_secret")
     @classmethod

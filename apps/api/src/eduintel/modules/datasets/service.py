@@ -1,0 +1,192 @@
+"""Dataset metadata, versioning and gold promotion review."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from eduintel.core.errors import ConflictError, NotFoundError, PermissionDeniedError
+from eduintel.modules.audit.service import AuditContext, record
+from eduintel.modules.datasets.models import Dataset, DatasetVersion, Layer, PrivacyStatus
+from eduintel.modules.identity.principal import Principal
+from eduintel.modules.identity.rbac import Permission
+
+SCHEMA_VERSION = "1.0.0"  # ClickHouse migration 0002
+
+
+async def new_version(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    name: str,
+    layer: Layer,
+    is_synthetic: bool,
+    row_count: int,
+    quality_score: float,
+    retention_policy: str,
+    lineage: dict[str, Any],
+) -> DatasetVersion:
+    """Append a version and make it current. Caller owns the transaction."""
+    await session.execute(
+        insert(Dataset)
+        .values(
+            id=uuid.uuid4(),
+            organization_id=organization_id,
+            name=name,
+            layer=layer.value,
+            is_synthetic=is_synthetic,
+            schema_version=SCHEMA_VERSION,
+        )
+        .on_conflict_do_nothing(index_elements=["organization_id", "name", "layer", "is_synthetic"])
+    )
+    dataset = await session.scalar(
+        select(Dataset)
+        .where(
+            Dataset.organization_id == organization_id,
+            Dataset.name == name,
+            Dataset.layer == layer.value,
+            Dataset.is_synthetic == is_synthetic,
+        )
+        .with_for_update()
+    )
+    if dataset is None:
+        raise RuntimeError("dataset row missing after upsert")
+    previous = await session.scalar(
+        select(DatasetVersion).where(
+            DatasetVersion.dataset_id == dataset.id, DatasetVersion.is_current.is_(True)
+        )
+    )
+    next_number = (
+        await session.scalar(
+            select(func.coalesce(func.max(DatasetVersion.version), 0)).where(
+                DatasetVersion.dataset_id == dataset.id
+            )
+        )
+        or 0
+    ) + 1
+    await session.execute(
+        update(DatasetVersion)
+        .where(DatasetVersion.dataset_id == dataset.id, DatasetVersion.is_current.is_(True))
+        .values(is_current=False)
+    )
+    version = DatasetVersion(
+        id=uuid.uuid4(),
+        dataset_id=dataset.id,
+        version=next_number,
+        is_current=True,
+        row_count=row_count,
+        quality_score=Decimal(str(round(quality_score, 2))),
+        privacy_status=(
+            PrivacyStatus.RESTRICTED if layer is Layer.SILVER else PrivacyStatus.PENDING_REVIEW
+        ).value,
+        retention_policy=retention_policy,
+        lineage={**lineage, "previous_version_id": str(previous.id) if previous else None},
+    )
+    session.add(version)
+    await session.flush()
+    return version
+
+
+@dataclass(frozen=True, slots=True)
+class DatasetView:
+    dataset: Dataset
+    current: DatasetVersion | None
+
+
+def _scope_for(principal: Principal) -> tuple[frozenset[uuid.UUID] | None, bool]:
+    """Returns (org filter, may see silver). Silver metadata needs ingestion:run."""
+    gold = principal.scope(Permission.GOLD_READ)
+    silver = principal.scope(Permission.INGESTION_RUN)
+    if gold.is_empty and silver.is_empty:
+        raise PermissionDeniedError("Missing permission: gold:read")
+    if gold.all_orgs or silver.all_orgs:
+        return None, not silver.is_empty
+    return gold.org_ids | silver.org_ids, not silver.is_empty
+
+
+async def list_datasets(
+    session: AsyncSession, principal: Principal, *, organization_id: uuid.UUID | None
+) -> list[DatasetView]:
+    org_filter, see_silver = _scope_for(principal)
+    stmt = select(Dataset, DatasetVersion).outerjoin(
+        DatasetVersion,
+        (DatasetVersion.dataset_id == Dataset.id) & DatasetVersion.is_current.is_(True),
+    )
+    if org_filter is not None:
+        stmt = stmt.where(Dataset.organization_id.in_(org_filter))
+    if organization_id is not None:
+        stmt = stmt.where(Dataset.organization_id == organization_id)
+    if not see_silver:
+        stmt = stmt.where(Dataset.layer == Layer.GOLD.value)
+    stmt = stmt.order_by(Dataset.organization_id, Dataset.layer.desc(), Dataset.name)
+    rows = (await session.execute(stmt)).all()
+    return [DatasetView(dataset=d, current=v) for d, v in rows]
+
+
+async def _visible_dataset(
+    session: AsyncSession, principal: Principal, dataset_id: uuid.UUID
+) -> Dataset:
+    org_filter, see_silver = _scope_for(principal)
+    dataset = await session.get(Dataset, dataset_id)
+    if (
+        dataset is None
+        or (org_filter is not None and dataset.organization_id not in org_filter)
+        or (dataset.layer == Layer.SILVER.value and not see_silver)
+    ):
+        raise NotFoundError("Dataset not found")
+    return dataset
+
+
+async def list_versions(
+    session: AsyncSession, principal: Principal, dataset_id: uuid.UUID
+) -> Sequence[DatasetVersion]:
+    dataset = await _visible_dataset(session, principal, dataset_id)
+    stmt = (
+        select(DatasetVersion)
+        .where(DatasetVersion.dataset_id == dataset.id)
+        .order_by(DatasetVersion.version.desc())
+        .limit(100)
+    )
+    return (await session.scalars(stmt)).all()
+
+
+async def review_version(
+    session: AsyncSession,
+    ctx: AuditContext,
+    principal: Principal,
+    *,
+    version_id: uuid.UUID,
+    approve: bool,
+) -> DatasetVersion:
+    version = await session.get(DatasetVersion, version_id, with_for_update=True)
+    if version is None:
+        raise NotFoundError("Dataset version not found")
+    dataset = await _visible_dataset(session, principal, version.dataset_id)
+    if not principal.has(Permission.DATASET_PROMOTE, dataset.organization_id):
+        raise PermissionDeniedError("Missing permission: dataset:promote")
+    if dataset.layer != Layer.GOLD.value:
+        raise ConflictError("Only gold datasets are promoted")
+    if version.privacy_status != PrivacyStatus.PENDING_REVIEW.value:
+        raise ConflictError(f"Version is {version.privacy_status}")
+    version.privacy_status = (PrivacyStatus.APPROVED if approve else PrivacyStatus.REJECTED).value
+    version.reviewed_by = principal.user_id
+    version.reviewed_at = datetime.now(UTC)
+    record(
+        session,
+        ctx,
+        action="dataset.version_approved" if approve else "dataset.version_rejected",
+        organization_id=dataset.organization_id,
+        resource_type="dataset_version",
+        resource_id=version.id,
+        metadata={"dataset": dataset.name, "version": version.version},
+    )
+    await session.commit()
+    return version

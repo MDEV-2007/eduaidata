@@ -11,7 +11,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from eduintel.core.config import get_settings
 from eduintel.core.db import Base
 from eduintel.modules.audit import models as _audit  # noqa: F401
+from eduintel.modules.data_sources import models as _sources  # noqa: F401
+from eduintel.modules.datasets import models as _datasets  # noqa: F401
 from eduintel.modules.identity import models as _identity  # noqa: F401
+from eduintel.modules.ingestion import models as _ingestion  # noqa: F401
 from eduintel.modules.organizations import models as _organizations  # noqa: F401
 
 target_metadata = Base.metadata

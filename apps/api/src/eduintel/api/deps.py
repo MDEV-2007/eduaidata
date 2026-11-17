@@ -18,6 +18,8 @@ from eduintel.modules.identity import service as identity_service
 from eduintel.modules.identity.models import User
 from eduintel.modules.identity.principal import Grant, Principal
 from eduintel.modules.identity.rbac import Role
+from eduintel.modules.ingestion.queue import JobQueue
+from eduintel.modules.ingestion.storage import ObjectStore
 
 ACCESS_COOKIE = "ei_access"
 REFRESH_COOKIE = "ei_refresh"
@@ -33,7 +35,19 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
         yield session
 
 
+def get_object_store(request: Request) -> ObjectStore:
+    store: ObjectStore = request.app.state.object_store
+    return store
+
+
+def get_job_queue(request: Request) -> JobQueue:
+    queue: JobQueue = request.app.state.job_queue
+    return queue
+
+
 SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+ObjectStoreDep = Annotated[ObjectStore, Depends(get_object_store)]
+JobQueueDep = Annotated[JobQueue, Depends(get_job_queue)]
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 
 

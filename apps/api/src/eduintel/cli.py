@@ -7,7 +7,9 @@ import asyncio
 import getpass
 import os
 import sys
+from pathlib import Path
 
+from eduintel import synthetic
 from eduintel.core.config import get_settings
 from eduintel.core.db import Database
 from eduintel.core.errors import AppError
@@ -45,6 +47,14 @@ async def _create_superadmin(email: str, display_name: str) -> int:
     return 0
 
 
+def _generate_synthetic(out: str, seed: int, learners: int, months: int) -> int:
+    files = synthetic.generate(Path(out), seed=seed, learners=learners, months=months)
+    for f in files:
+        print(f"{f.path}  dataset={f.dataset}  records={f.record_count}  sha256={f.sha256}")
+    print("All files are SYNTHETIC. Upload them only through a source of type 'synthetic'.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="eduintel")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -52,7 +62,15 @@ def main(argv: list[str] | None = None) -> int:
     bootstrap = sub.add_parser("create-superadmin", help="Create the first super admin")
     bootstrap.add_argument("--email", required=True)
     bootstrap.add_argument("--name", required=True)
+    gen = sub.add_parser("generate-synthetic", help="Write seeded synthetic JSONL files")
+    gen.add_argument("--out", required=True)
+    gen.add_argument("--seed", type=int, default=7)
+    gen.add_argument("--learners", type=int, default=400)
+    gen.add_argument("--months", type=int, default=6)
     args = parser.parse_args(argv)
+
+    if args.command == "generate-synthetic":  # needs no settings or database
+        return _generate_synthetic(args.out, args.seed, args.learners, args.months)
 
     configure_logging(get_settings().log_level)
     if args.command == "migrate-clickhouse":

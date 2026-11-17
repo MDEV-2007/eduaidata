@@ -1,0 +1,28 @@
+# Contract for the seeded synthetic generator (eduintel generate-synthetic).
+contract: assessment_attempts
+version: 1.0.0
+legal_basis: pending          # synthetic data: no personal data involved
+delivery:
+  format: jsonl
+  max_file_mb: 200
+natural_key: [attempt_key]
+fields:
+  - {name: attempt_key, type: string, class: P1, destination: attempt_id, transform: uuid5}
+  - {name: learner_pseudonym, type: string, required: false, class: P3, destination: learner_pseudonym}
+  - {name: assessment_key, type: string, class: P1, destination: assessment_id, transform: uuid5}
+  - {name: subject_key, type: string, class: P0, destination: subject_id, transform: uuid5}
+  - {name: grade_level, type: integer, class: P0, destination: grade_level}
+  - {name: assessment_type, type: string, class: P0, destination: assessment_type}
+  - {name: assessment_date, type: date, class: P1, destination: assessment_date}
+  - {name: question_count, type: integer, class: P1, destination: question_count}
+  - {name: correct_count, type: integer, class: P1, destination: correct_count}
+  - {name: incorrect_count, type: integer, class: P1, destination: incorrect_count}
+  - {name: unanswered_count, type: integer, class: P1, destination: unanswered_count}
+  - {name: total_score, type: number, class: P1, destination: total_score}
+  - {name: normalized_score, type: number, class: P1, destination: normalized_score}
+  - {name: completion_duration_s, type: integer, class: P1, destination: completion_duration_s}
+  - {name: age_band, type: string, required: false, class: P3, destination: age_band}
+  - {name: region_code, type: string, required: false, class: P3, destination: region_code}
+quality_rules:
+  - {type: between, field: completion_duration_s, min: 1, max: 21600}
+retention: silver_24m
