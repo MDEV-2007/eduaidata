@@ -30,6 +30,7 @@ from eduintel.modules.api_keys.public import usage_middleware
 from eduintel.modules.api_keys.ratelimit import RedisRateLimiter
 from eduintel.modules.api_keys.router import router as api_keys_router
 from eduintel.modules.api_keys.service import UsageBuffer
+from eduintel.modules.assistant.router import router as assistant_router
 from eduintel.modules.audit.router import router as audit_router
 from eduintel.modules.data_sources.router import router as sources_router
 from eduintel.modules.datasets.router import router as datasets_router
@@ -40,6 +41,7 @@ from eduintel.modules.ingestion.storage import build_object_store
 from eduintel.modules.ml.router import router as ml_router
 from eduintel.modules.organizations.router import router as organizations_router
 from eduintel.modules.research.router import router as research_router
+from eduintel.modules.semantic.router import router as semantic_router
 from eduintel.modules.warehouse import clickhouse
 from eduintel.ops import gauge_loop
 
@@ -191,6 +193,8 @@ def _register_routes(app: FastAPI) -> None:
     api.include_router(ml_router)
     api.include_router(research_router)
     api.include_router(api_keys_router)
+    api.include_router(semantic_router)
+    api.include_router(assistant_router)
     app.include_router(api)
     app.include_router(public_router)
 

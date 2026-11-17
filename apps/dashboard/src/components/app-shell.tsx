@@ -24,6 +24,7 @@ const NAV: { section: string | null; items: NavItem[] }[] = [
       { href: "/analytics/topics", label: "Topics", permission: "gold:read" },
       { href: "/analytics/assessments", label: "Assessments", permission: "gold:read" },
       { href: "/analytics/questions", label: "Questions", permission: "gold:read" },
+      { href: "/analytics/assistant", label: "Analytics Assistant", permission: "gold:read" },
     ],
   },
   {

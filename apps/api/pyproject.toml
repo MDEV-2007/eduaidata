@@ -73,6 +73,9 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 "tests/test_ml.py" = ["F811"]
 "tests/test_research.py" = ["F811"]
 "tests/test_public_api.py" = ["F811"]
+"tests/test_semantic.py" = ["F811"]
+"tests/test_assistant.py" = ["F811"]
+"src/eduintel/modules/assistant/intents.py" = ["RUF001"]  # Uzbek apostrophe variants
 
 [tool.mypy]
 strict = true
