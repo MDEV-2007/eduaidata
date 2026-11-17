@@ -46,6 +46,10 @@ const NAV: { section: string | null; items: NavItem[] }[] = [
     ],
   },
   {
+    section: "API",
+    items: [{ href: "/api-keys", label: "API management", permission: "apikey:manage" }],
+  },
+  {
     section: "Administration",
     items: [
       { href: "/organizations", label: "Organizations", permission: "org:read" },
