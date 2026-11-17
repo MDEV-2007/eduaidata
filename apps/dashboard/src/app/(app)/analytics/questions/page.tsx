@@ -1,0 +1,68 @@
+"use client";
+
+import { useState } from "react";
+import { DataStatus, Panel } from "@/components/analytics-chrome";
+import { Badge, EmptyRow, Label, Select, Table, Td } from "@/components/ui";
+import { type QuestionRow, num, pct, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+
+const FLAG_LABEL: Record<string, string> = {
+  too_easy: "too easy",
+  too_hard: "too hard",
+  low_discrimination: "low discrimination",
+};
+
+export default function QuestionsPage() {
+  const { filters } = useAnalyticsFilters();
+  const [order, setOrder] = useState("hardest");
+  const questions = useAnalytics<QuestionRow[]>("/questions", filters, { order, limit: "300" });
+  const rows = questions.data?.data ?? [];
+  const flagged = rows.filter((q) => q.flags.length > 0).length;
+
+  return (
+    <div className="space-y-5">
+      <h1 className="text-xl font-semibold text-slate-900">Question intelligence</h1>
+      <DataStatus envelope={questions.data} exportView="questions" />
+      {questions.data?.data ? (
+        <Panel
+          title={`Questions (${rows.length}, ${flagged} flagged for review)`}
+          description="Discrimination: item–total correlation from 50+ responses per month. Formal IRT calibration arrives with EduAI."
+        >
+          <div className="mb-4 w-48">
+            <Label htmlFor="q-order">Order</Label>
+            <Select id="q-order" value={order} onChange={(e) => setOrder(e.target.value)}>
+              <option value="hardest">Hardest first</option>
+              <option value="easiest">Easiest first</option>
+              <option value="discrimination">Lowest discrimination</option>
+            </Select>
+          </div>
+          <Table head={["Question", "Subject", "Topic", "Responses", "Correct", "Unanswered", "Time (approx.)", "Discrimination", "Flags"]}>
+            {rows.length === 0 ? <EmptyRow colSpan={9}>No question has enough learners in this slice.</EmptyRow> : null}
+            {rows.map((q) => (
+              <tr key={q.question_id}>
+                <Td className="font-medium text-slate-900">{q.question}</Td>
+                <Td>{q.subject}</Td>
+                <Td>{q.topic}</Td>
+                <Td className="tabular-nums">{num(q.responses, 0)}</Td>
+                <Td className="tabular-nums">{pct(q.correct_rate)}</Td>
+                <Td className="tabular-nums">{pct(q.unanswered_rate)}</Td>
+                <Td className="tabular-nums">
+                  {q.response_time_ms_approx === null ? "—" : `${Math.round(q.response_time_ms_approx / 1000)} s`}
+                </Td>
+                <Td className="tabular-nums">{q.discrimination_index ?? "—"}</Td>
+                <Td>
+                  <span className="flex flex-wrap gap-1">
+                    {q.flags.map((f) => (
+                      <Badge key={f} tone="warning">
+                        {FLAG_LABEL[f] ?? f}
+                      </Badge>
+                    ))}
+                  </span>
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        </Panel>
+      ) : null}
+    </div>
+  );
+}

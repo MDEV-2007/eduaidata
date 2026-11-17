@@ -103,7 +103,28 @@ function Contracts({ source, canManage, canApprove }: { source: DataSource; canM
     mutationFn: (id: string) => api<DataContract>(`/contracts/${id}/approve`, { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   });
-  const error = (draft.error ?? approve.error ?? contracts.error) as ApiError | null;
+  const [labels, setLabels] = useState("");
+  const uploadLabels = useMutation({
+    mutationFn: async () => {
+      let parsed: Record<string, { key: string; label: string }[]>;
+      try {
+        parsed = JSON.parse(labels) as Record<string, { key: string; label: string }[]>;
+      } catch {
+        throw new ApiError(400, "invalid_json", "Labels must be JSON: {\"subject\": [{\"key\", \"label\"}], ...}");
+      }
+      let updated = 0;
+      for (const [kind, items] of Object.entries(parsed)) {
+        const result = await api<{ updated: number }>(`/sources/${source.id}/labels`, {
+          method: "PUT",
+          body: { kind, items },
+        });
+        updated += result.updated;
+      }
+      return updated;
+    },
+    onSuccess: () => setLabels(""),
+  });
+  const error = (draft.error ?? approve.error ?? contracts.error ?? uploadLabels.error) as ApiError | null;
 
   return (
     <div className="space-y-3 bg-slate-50 px-5 py-4">
@@ -140,6 +161,28 @@ function Contracts({ source, canManage, canApprove }: { source: DataSource; canM
           <Button type="submit" variant="secondary" disabled={draft.isPending || document.length < 10}>
             Submit draft
           </Button>
+        </form>
+      ) : null}
+      {canManage ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            uploadLabels.mutate();
+          }}
+          className="space-y-2"
+        >
+          <Label htmlFor={`labels-${source.id}`}>
+            Names for subjects, topics, assessments and questions (labels.json; keys are the source keys)
+          </Label>
+          <Textarea id={`labels-${source.id}`} rows={4} value={labels} onChange={(e) => setLabels(e.target.value)} />
+          <div className="flex items-center gap-3">
+            <Button type="submit" variant="secondary" disabled={uploadLabels.isPending || labels.length < 2}>
+              Upload labels
+            </Button>
+            {uploadLabels.data !== undefined ? (
+              <span className="text-xs text-slate-500">{uploadLabels.data} labels saved</span>
+            ) : null}
+          </div>
         </form>
       ) : null}
       {error ? <Alert>{error.message}</Alert> : null}

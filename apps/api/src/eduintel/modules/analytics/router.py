@@ -148,7 +148,7 @@ def to_csv(rows: list[dict[str, Any]]) -> str:
     for row in flat:
         columns.extend(c for c in row if c not in columns)
     out = io.StringIO()
-    writer = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore")
+    writer = csv.DictWriter(out, fieldnames=columns, extrasaction="ignore", lineterminator="\n")
     writer.writeheader()
     writer.writerows(flat)
     return out.getvalue()

@@ -17,6 +17,16 @@ interface NavItem {
 const NAV: { section: string | null; items: NavItem[] }[] = [
   { section: null, items: [{ href: "/", label: "Overview" }] },
   {
+    section: "Analytics",
+    items: [
+      { href: "/analytics", label: "Education Overview", permission: "gold:read" },
+      { href: "/analytics/subjects", label: "Subjects", permission: "gold:read" },
+      { href: "/analytics/topics", label: "Topics", permission: "gold:read" },
+      { href: "/analytics/assessments", label: "Assessments", permission: "gold:read" },
+      { href: "/analytics/questions", label: "Questions", permission: "gold:read" },
+    ],
+  },
+  {
     section: "Data Platform",
     items: [
       { href: "/sources", label: "Sources", permission: "source:manage" },
@@ -82,7 +92,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </p>
                 ) : null}
                 {items.map((item) => {
-                  const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+                  const active =
+                    item.href === "/" || item.href === "/analytics"
+                      ? pathname === item.href
+                      : pathname.startsWith(item.href);
                   return (
                     <Link
                       key={item.href}

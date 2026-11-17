@@ -79,4 +79,23 @@ k are suppressed (test), every synthetic row and dataset is flagged.
 | P2-F7 | SeaweedFS ignores lifecycle rules; upload expiry relies on the daily worker cron |
 | P2-F8 | Platform-wide gold (k >= 20) does not exist yet; only org-scoped gold (k = 10) |
 
-Phase 3+ is backlogged after Phase 2 exit.
+## Phase 4 status (2026-11-17)
+
+Implemented on synthetic data: versioned additive gold cells, dimension labels (closes
+P2-F1), analytics API (overview, trends, subjects, subject detail, topics, questions,
+assessments, filters, audited CSV export) and the five Analytics pages. Exit criterion
+"real approved data" waits for Phase 3.
+
+### Phase 4 known issues / follow-ups
+
+| ID | Item |
+|----|------|
+| P4-F1 | Trends are monthly at the finest; daily/weekly cells would be almost all suppressed |
+| P4-F2 | API tests write into the same ClickHouse databases as the local stack (isolated by organization id); give tests their own databases |
+| P4-F3 | Dashboard has no dark mode; chart palette validated for the light surface only |
+| P4-F4 | No platform-wide (cross-organization, k >= 20) analytics yet |
+| P4-F5 | Responses whose attempt is missing from silver are excluded from topic cells |
+| P4-F6 | Analytics responses are untyped JSON in OpenAPI (`dict`); add response models |
+| P4-F7 | Report export is CSV only; PDF reports not implemented |
+
+Phase 5+ is backlogged after Phase 4 review.

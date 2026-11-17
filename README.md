@@ -12,18 +12,20 @@ deployment and configuration. IlmIldizi is the first source system, not a depend
 
 ## Status
 
-**Phase 2 — Data Platform** is implemented on synthetic data: source registry,
-versioned data contracts, upload intake, a streaming validation and privacy pipeline,
-bronze/silver/gold ClickHouse layers with small-cell suppression, dataset versioning with
-lineage, and the dashboard pages for all of it. No real data has been imported.
+**Phase 4 — EduAnalytics** is implemented on synthetic data: overview, subject, topic,
+assessment and question analytics with filters, trends and CSV export, served only from
+approved, small-cell-suppressed gold (formulas: [docs/ANALYTICS_METRICS.md](docs/ANALYTICS_METRICS.md)).
+Phase 2 (data platform) is complete; Phase 3 (IlmIldizi) is blocked on the legal gate.
+No real data has been imported.
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 0 | Discovery & architecture | Done (exit decisions open) |
 | 1 | Infrastructure foundation | Done |
-| 2 | Data platform (synthetic data) | Done, pending review |
+| 2 | Data platform (synthetic data) | Done |
 | 3 | IlmIldizi integration | Blocked on legal/data-contract approval |
-| 4–8 | Analytics, AI, Research, API, Hardening | Not started |
+| 4 | EduAnalytics | Done on synthetic data, pending review |
+| 5–8 | AI, Research, API, Hardening | Not started |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
@@ -45,7 +47,9 @@ cd apps/api && uv run eduintel generate-synthetic --out ../../var/synthetic --le
 ```
 
 Then in the dashboard: Sources → register a source of type *Synthetic* → submit the two
-contracts from `data/contracts/synthetic/` and approve them → Ingestion → upload the files.
+contracts from `data/contracts/synthetic/` and approve them → paste `labels.json` into
+the source's labels box → Ingestion → upload the files → Datasets → approve the
+`assessment_analytics` gold version → Analytics.
 
 API tests (needs the databases exposed by `docker-compose.dev.yml`):
 
