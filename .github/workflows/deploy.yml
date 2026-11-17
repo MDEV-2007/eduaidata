@@ -1,0 +1,46 @@
+name: Deploy
+
+# Manual only. The "production" environment must have required reviewers configured in
+# GitHub (Settings -> Environments), so every run waits for an explicit approval.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git tag or commit to deploy
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          REF: ${{ inputs.ref }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: REF
+          script_stop: true
+          script: |
+            cd "${{ secrets.DEPLOY_PATH }}"
+            git fetch --tags origin
+            scripts/backup.sh
+            git checkout --detach "$REF"
+            EI_CODE_VERSION="$(git rev-parse --short HEAD)" \
+              docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+            for i in $(seq 1 30); do
+              docker compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)" && exit 0
+              sleep 5
+            done
+            echo "API not ready after deploy" >&2
+            exit 1

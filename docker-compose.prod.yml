@@ -1,0 +1,51 @@
+# Production overrides. Usage on the server:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Requires TLS certificates in ./infrastructure/nginx/certs (fullchain.pem, privkey.pem)
+# and a production .env (EI_ENVIRONMENT=production, EI_COOKIE_SECURE=true,
+# EI_DATA_ENCRYPTION_KEY set). See docs/DEPLOYMENT.md.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
+
+services:
+  postgres:
+    <<: *logging
+    deploy: {resources: {limits: {memory: 2g}}}
+  clickhouse:
+    <<: *logging
+    deploy: {resources: {limits: {memory: 6g}}}
+  redis:
+    <<: *logging
+    deploy: {resources: {limits: {memory: 256m}}}
+  objectstore:
+    <<: *logging
+    deploy: {resources: {limits: {memory: 1g}}}
+  migrate:
+    <<: *logging
+  api:
+    <<: *logging
+    environment:
+      EI_ENVIRONMENT: production
+      EI_COOKIE_SECURE: "true"
+      EI_CODE_VERSION: ${EI_CODE_VERSION:-unknown}
+    deploy: {resources: {limits: {memory: 1g}}}
+  worker:
+    <<: *logging
+    environment:
+      EI_ENVIRONMENT: production
+      EI_COOKIE_SECURE: "true"
+      EI_CODE_VERSION: ${EI_CODE_VERSION:-unknown}
+    deploy: {resources: {limits: {memory: 4g}}}
+  dashboard:
+    <<: *logging
+    deploy: {resources: {limits: {memory: 512m}}}
+  nginx:
+    <<: *logging
+    ports: !override
+      - "80:80"
+      - "443:443"
+    volumes: !override
+      - ./infrastructure/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/nginx/certs:/etc/nginx/certs:ro
+      - ./infrastructure/nginx/acme:/var/www/acme:ro

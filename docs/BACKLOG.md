@@ -135,4 +135,13 @@ rate limits, daily usage accounting, separate always-on OpenAPI docs.
 | P7-F3 | Public responses are untyped JSON in OpenAPI; add response models and examples |
 | P7-F4 | No billing or quota plans (only per-minute rate limits) |
 
-Phase 8 (production hardening) is next.
+## Phase 8 status (2026-11-17)
+
+Production hardening done (docs/PRODUCTION_READINESS.md): encrypted TOTP secrets, single-use
+codes, refresh-race grace (closes P1-F1..F3), Prometheus metrics + alerts + Grafana +
+Sentry, encrypted backups with a passing restore drill, load and pipeline baselines (and a
+pool-deadlock fix that also closes P7-F1), dependency and secret scans, CSP, production
+compose with TLS/HSTS, approval-gated deploy workflow.
+
+Remaining before real data: the owner/legal items in PRODUCTION_READINESS.md §1, then
+Phase 3 (IlmIldizi integration).

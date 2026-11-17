@@ -28,7 +28,7 @@ No real data has been imported.
 | 5 | EduAI | Done on synthetic data, pending review |
 | 6 | EduResearch | Done on synthetic data, pending review |
 | 7 | EduAPI | Done on synthetic data, pending review |
-| 8 | Production hardening | Not started |
+| 8 | Production hardening | Done; ready for synthetic-data production, real data blocked (see PRODUCTION_READINESS.md) |
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
@@ -84,6 +84,12 @@ All four share one data platform.
 | [ML_STRATEGY.md](docs/ML_STRATEGY.md) | EduAI principles, lifecycle, models, evaluation |
 | [RESEARCH.md](docs/RESEARCH.md) | Research workspace, statistical tools, exports governance |
 | [API.md](docs/API.md) | External EduAPI v1: keys, scopes, limits, disclosure control |
+| [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Production install, updates, rollback |
+| [OPERATIONS.md](docs/OPERATIONS.md) | Monitoring, alerts, runbook, routine tasks |
+| [BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) | Encrypted backups, restore drill, disaster recovery |
+| [PERFORMANCE.md](docs/PERFORMANCE.md) | Load and pipeline throughput baselines |
+| [SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) | Phase 8 audit results and accepted risks |
+| [PRODUCTION_READINESS.md](docs/PRODUCTION_READINESS.md) | Go/no-go review |
 | [ROADMAP.md](docs/ROADMAP.md) | Phases, exit criteria |
 | [BACKLOG.md](docs/BACKLOG.md) | First development backlog |
 | [adr/](docs/adr/) | Architecture Decision Records |
