@@ -95,6 +95,26 @@ async def new_version(
     return version
 
 
+async def published_version(
+    session: AsyncSession, *, organization_id: uuid.UUID, name: str, is_synthetic: bool
+) -> DatasetVersion | None:
+    """Newest approved gold version: the one analytics serves."""
+    stmt = (
+        select(DatasetVersion)
+        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .where(
+            Dataset.organization_id == organization_id,
+            Dataset.name == name,
+            Dataset.layer == Layer.GOLD.value,
+            Dataset.is_synthetic == is_synthetic,
+            DatasetVersion.privacy_status == PrivacyStatus.APPROVED.value,
+        )
+        .order_by(DatasetVersion.version.desc())
+        .limit(1)
+    )
+    return await session.scalar(stmt)
+
+
 @dataclass(frozen=True, slots=True)
 class DatasetView:
     dataset: Dataset
@@ -176,6 +196,9 @@ async def review_version(
         raise ConflictError("Only gold datasets are promoted")
     if version.privacy_status != PrivacyStatus.PENDING_REVIEW.value:
         raise ConflictError(f"Version is {version.privacy_status}")
+    if not version.is_current:
+        # Only the newest build's cells are retained in gold (plus the published one).
+        raise ConflictError("A newer build superseded this version; review the current one")
     version.privacy_status = (PrivacyStatus.APPROVED if approve else PrivacyStatus.REJECTED).value
     version.reviewed_by = principal.user_id
     version.reviewed_at = datetime.now(UTC)

@@ -18,6 +18,7 @@ from eduintel.core.config import Settings, get_settings
 from eduintel.core.db import Database
 from eduintel.core.errors import register_error_handlers
 from eduintel.core.logging import configure_logging, request_id_var
+from eduintel.modules.analytics.router import router as analytics_router
 from eduintel.modules.audit.router import router as audit_router
 from eduintel.modules.data_sources.router import router as sources_router
 from eduintel.modules.datasets.router import router as datasets_router
@@ -78,6 +79,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             await queue.close()
+            clickhouse_client = getattr(app.state, "clickhouse", None)
+            if clickhouse_client is not None:
+                await clickhouse_client.close()
             await app.state.db.dispose()
 
     app = FastAPI(
@@ -121,5 +125,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(sources_router)
     api.include_router(ingestion_router)
     api.include_router(datasets_router)
+    api.include_router(analytics_router)
     app.include_router(api)
     return app

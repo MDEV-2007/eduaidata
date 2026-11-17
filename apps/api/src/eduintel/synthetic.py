@@ -21,6 +21,12 @@ REGIONS = ("TAS", "SAM", "FER", "AND", "BUX")
 QUESTIONS_PER_SUBJECT = 40
 QUESTIONS_PER_ATTEMPT = 20
 TOPICS_PER_SUBJECT = 5
+SUBJECT_NAMES = {"math": "Mathematics", "physics": "Physics", "english": "English"}
+TOPIC_NAMES = {
+    "math": ("Algebra", "Geometry", "Functions", "Probability", "Arithmetic"),
+    "physics": ("Mechanics", "Electricity", "Optics", "Thermodynamics", "Waves"),
+    "english": ("Grammar", "Vocabulary", "Reading", "Listening", "Writing"),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +133,29 @@ def generate(
     ):
         sha = hashlib.sha256(path.read_bytes()).hexdigest()
         files.append(SyntheticFile(path, dataset, count, sha))
+    labels: dict[str, list[dict[str, str]]] = {
+        "subject": [{"key": s, "label": SUBJECT_NAMES[s]} for s in SUBJECTS],
+        "topic": [
+            {"key": f"{s}-t{t}", "label": TOPIC_NAMES[s][t]}
+            for s in SUBJECTS
+            for t in range(TOPICS_PER_SUBJECT)
+        ],
+        "question": [
+            {"key": f"{s}-q{q}", "label": f"{SUBJECT_NAMES[s]} Q{q + 1}"}
+            for s in SUBJECTS
+            for q in range(QUESTIONS_PER_SUBJECT)
+        ],
+        "assessment": [
+            {
+                "key": f"{s}-{kind}-{_month_start(start, m):%Y-%m}",
+                "label": f"{SUBJECT_NAMES[s]} {kind} {_month_start(start, m):%Y-%m}",
+            }
+            for s in SUBJECTS
+            for kind in ("practice", "mock")
+            for m in range(months)
+        ],
+    }
+    (out_dir / "labels.json").write_text(json.dumps(labels, indent=2), encoding="utf-8")
     manifest = [
         {
             "file": f.path.name,

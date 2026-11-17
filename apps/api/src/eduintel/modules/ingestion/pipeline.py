@@ -31,7 +31,7 @@ from eduintel.modules.audit.service import ActorType, AuditContext, Outcome, rec
 from eduintel.modules.data_sources.contract_spec import ContractSpec
 from eduintel.modules.data_sources.models import DataContract, DataSource, QualityStatus
 from eduintel.modules.datasets.models import Layer
-from eduintel.modules.datasets.service import new_version
+from eduintel.modules.datasets.service import new_version, published_version
 from eduintel.modules.ingestion.models import TERMINAL_STATUSES, ImportJob, JobStatus
 from eduintel.modules.ingestion.storage import ObjectStore
 from eduintel.modules.ingestion.validation import (
@@ -287,33 +287,38 @@ async def _promote(
             retention_policy=source.retention_policy if source else "silver_24m",
             lineage=lineage,
         )
-        gold_report: dict[str, Any] = {}
-        for table in gold.GOLD_TABLES:
-            version = await new_version(
-                session,
-                organization_id=job.organization_id,
-                name=table,
-                layer=Layer.GOLD,
-                is_synthetic=job.is_synthetic,
-                row_count=0,
-                quality_score=quality,
-                retention_policy="gold_indefinite",
-                lineage={**lineage, "parent_silver_version_id": str(silver.id)},
-            )
-            build = await gold.rebuild(
-                deps.clickhouse,
-                table=table,
-                organization_id=job.organization_id,
-                is_synthetic=job.is_synthetic,
-                version=version.version,
-                k=deps.settings.gold_min_cell_size,
-            )
-            version.row_count = build.rows
-            gold_report[table] = {
-                "version": version.version,
-                "rows": build.rows,
-                "suppressed_cells": build.suppressed,
-            }
+        published = await published_version(
+            session,
+            organization_id=job.organization_id,
+            name=gold.GOLD_DATASET,
+            is_synthetic=job.is_synthetic,
+        )
+        gold_version = await new_version(
+            session,
+            organization_id=job.organization_id,
+            name=gold.GOLD_DATASET,
+            layer=Layer.GOLD,
+            is_synthetic=job.is_synthetic,
+            row_count=0,
+            quality_score=quality,
+            retention_policy="gold_indefinite",
+            lineage={**lineage, "parent_silver_version_id": str(silver.id)},
+        )
+        builds = await gold.build(
+            deps.clickhouse,
+            organization_id=job.organization_id,
+            is_synthetic=job.is_synthetic,
+            version=gold_version.version,
+            k=deps.settings.gold_min_cell_size,
+            keep_versions={published.version} if published else set(),
+        )
+        gold_version.row_count = sum(b.rows for b in builds)
+        gold_report: dict[str, Any] = {
+            "dataset": gold.GOLD_DATASET,
+            "version": gold_version.version,
+            "published_version": published.version if published else None,
+            "tables": {b.table: {"rows": b.rows, "suppressed_cells": b.suppressed} for b in builds},
+        }
 
         db_job = await session.get(ImportJob, job.id, with_for_update=True)
         if db_job is None:

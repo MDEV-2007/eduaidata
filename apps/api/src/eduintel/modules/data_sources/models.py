@@ -116,3 +116,31 @@ class DataContract(UUIDPrimaryKey, Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class LabelKind(StrEnum):
+    SUBJECT = "subject"
+    TOPIC = "topic"
+    ASSESSMENT = "assessment"
+    QUESTION = "question"
+
+
+class DimensionLabel(Base):
+    """Human-readable names for canonical IDs (uuid5 of a source key). Public (P0) data:
+    subject, topic, assessment and question titles. Never learner data."""
+
+    __tablename__ = "dimension_labels"
+    __table_args__ = (CheckConstraint(f"kind IN ({_values(LabelKind)})", name="kind_known"),)
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE"), primary_key=True
+    )
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    entity_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    source_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("data_sources.id", ondelete="CASCADE"), nullable=False
+    )
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )

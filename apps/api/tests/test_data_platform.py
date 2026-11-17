@@ -76,6 +76,7 @@ async def ch(settings: Settings) -> AsyncIterator[Any]:
 
 @pytest.fixture
 def deps(settings: Settings, db: Database, app: FastAPI, ch: Any) -> PipelineDeps:
+    app.state.clickhouse = ch  # analytics endpoints share the test client
     return PipelineDeps(settings, db.sessionmaker, app.state.object_store, ch)
 
 
@@ -212,12 +213,10 @@ async def test_synthetic_import_end_to_end_and_idempotent(
         ),
     )
     assert job_r["status"] == "completed", job_r
-    gold_report = job_r["report"]["gold"]
-    assert gold_report["question_intelligence"]["rows"] > 0
-    assert (
-        gold_report["student_performance"]["rows"]
-        > gold_report["student_performance"]["suppressed_cells"]
-    )
+    gold_tables = job_r["report"]["gold"]["tables"]
+    assert gold_tables["question_cells"]["rows"] > 0
+    perf_cells = gold_tables["performance_cells"]
+    assert perf_cells["rows"] > perf_cells["suppressed_cells"]
 
     # Same payload again: same job, nothing reprocessed.
     again = await _upload(platform.admin, platform.source, "assessment_attempts", payload)
@@ -246,7 +245,7 @@ async def test_synthetic_import_end_to_end_and_idempotent(
     silver = by_name[("silver", "assessment_attempts")]["current_version"]
     assert silver["row_count"] == attempts.record_count
     assert silver["privacy_status"] == "restricted"
-    perf = by_name[("gold", "student_performance")]
+    perf = by_name[("gold", "assessment_analytics")]
     assert perf["is_synthetic"] is True
     assert perf["current_version"]["privacy_status"] == "pending_review"
     assert perf["current_version"]["lineage"]["code_version"] == "test"
@@ -268,8 +267,8 @@ async def test_gold_cells_below_k_are_suppressed(
     )
     assert job["status"] == "completed", job
     result = await ch.query(
-        "SELECT suppressed, sample_size, average_score, length(score_distribution) "
-        "FROM ei_gold.student_performance WHERE organization_id = {org:UUID}",
+        "SELECT suppressed, attempts, score_sum, length(score_buckets) "
+        "FROM ei_gold.performance_cells WHERE organization_id = {org:UUID}",
         parameters={"org": platform.org},
     )
     assert result.result_rows == [(True, None, None, 0)]

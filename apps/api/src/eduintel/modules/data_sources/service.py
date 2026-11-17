@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from eduintel.core.errors import AppError, ConflictError, NotFoundError, PermissionDeniedError
+from eduintel.core.pii import PII_PATTERNS
 from eduintel.modules.audit.service import AuditContext, record
 from eduintel.modules.data_sources.contract_spec import (
     ContractParseError,
@@ -23,7 +26,9 @@ from eduintel.modules.data_sources.models import (
     ContractStatus,
     DataContract,
     DataSource,
+    DimensionLabel,
     IntegrationMethod,
+    LabelKind,
     SourceType,
 )
 from eduintel.modules.identity.principal import Principal
@@ -251,3 +256,67 @@ async def active_contract(
             DataContract.status == ContractStatus.ACTIVE.value,
         )
     )
+
+
+MAX_LABELS = 5000
+
+
+async def set_labels(
+    session: AsyncSession,
+    ctx: AuditContext,
+    principal: Principal,
+    *,
+    source_id: uuid.UUID,
+    kind: LabelKind,
+    items: list[tuple[str, str]],
+) -> int:
+    """Upsert names for source keys. IDs are derived exactly like contract ``uuid5``
+    transforms, so labels line up with warehouse IDs without exposing source keys."""
+    source = await get_source(session, principal, source_id)
+    if not principal.has(Permission.SOURCE_MANAGE, source.organization_id):
+        raise PermissionDeniedError("Missing permission: source:manage")
+    if len(items) > MAX_LABELS:
+        raise AppError(f"At most {MAX_LABELS} labels per request", code="too_many_labels")
+    for _, label in items:
+        if any(re.search(p, label) for p in PII_PATTERNS.values()):
+            raise AppError("Labels must not contain contact details", code="pii_detected")
+    rows = [
+        {
+            "organization_id": source.organization_id,
+            "kind": kind.value,
+            "entity_id": uuid.uuid5(source.id, key),
+            "source_id": source.id,
+            "label": label.strip(),
+        }
+        for key, label in items
+    ]
+    if rows:
+        stmt = insert(DimensionLabel).values(rows)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["organization_id", "kind", "entity_id"],
+            set_={"label": stmt.excluded.label, "source_id": stmt.excluded.source_id},
+        )
+        await session.execute(stmt)
+    record(
+        session,
+        ctx,
+        action="labels.updated",
+        organization_id=source.organization_id,
+        resource_type="data_source",
+        resource_id=source.id,
+        metadata={"kind": kind.value, "count": len(rows)},
+    )
+    await session.commit()
+    return len(rows)
+
+
+async def labels_for(
+    session: AsyncSession, *, organization_id: uuid.UUID, kind: LabelKind
+) -> dict[uuid.UUID, str]:
+    rows = await session.execute(
+        select(DimensionLabel.entity_id, DimensionLabel.label).where(
+            DimensionLabel.organization_id == organization_id,
+            DimensionLabel.kind == kind.value,
+        )
+    )
+    return {entity_id: label for entity_id, label in rows.all()}

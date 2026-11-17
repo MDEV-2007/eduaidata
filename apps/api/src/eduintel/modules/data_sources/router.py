@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from eduintel.api.deps import PrincipalDep, SessionDep, UserContextDep
 from eduintel.modules.data_sources import service
-from eduintel.modules.data_sources.models import IntegrationMethod, SourceType
+from eduintel.modules.data_sources.models import IntegrationMethod, LabelKind, SourceType
 
 router = APIRouter(tags=["data sources"])
 
@@ -137,3 +137,38 @@ async def deprecate_contract(
 ) -> ContractOut:
     contract = await service.deprecate_contract(session, ctx, principal, contract_id=contract_id)
     return ContractOut.model_validate(contract)
+
+
+class LabelItem(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=200)
+
+
+class LabelsUpdate(BaseModel):
+    kind: LabelKind
+    items: list[LabelItem] = Field(max_length=5000)
+
+
+class LabelsResult(BaseModel):
+    updated: int
+
+
+@router.put("/sources/{source_id}/labels", response_model=LabelsResult)
+async def set_labels(
+    source_id: uuid.UUID,
+    body: LabelsUpdate,
+    session: SessionDep,
+    principal: PrincipalDep,
+    ctx: UserContextDep,
+) -> LabelsResult:
+    """Names for subjects/topics/assessments/questions, keyed by the same source keys the
+    contract hashes with ``uuid5``. Labels are public reference data, never learner data."""
+    updated = await service.set_labels(
+        session,
+        ctx,
+        principal,
+        source_id=source_id,
+        kind=body.kind,
+        items=[(i.key, i.label) for i in body.items],
+    )
+    return LabelsResult(updated=updated)

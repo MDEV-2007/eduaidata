@@ -16,6 +16,7 @@ from typing import Any
 
 import polars as pl
 
+from eduintel.core.pii import PII_PATTERNS
 from eduintel.modules.data_sources.contract_spec import (
     BetweenRule,
     ContractSpec,
@@ -27,13 +28,6 @@ from eduintel.modules.warehouse.canonical import DATASETS, Column, ColumnKind, D
 RawValue = str | None
 UUID_RE = r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 MAX_SAMPLE_ROWS = 10
-
-# Direct-identifier detectors run on every string field (docs/SECURITY.md section 2).
-PII_PATTERNS: dict[str, str] = {
-    "email": r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
-    "phone": r"(\+\d[\d\s()-]{7,}\d)|(\b\d{2,3}[\s-]\d{3}[\s-]\d{2}[\s-]\d{2}\b)",
-    "telegram": r"((^|\s)@[A-Za-z][A-Za-z0-9_]{4,31}\b)|(t\.me/)",
-}
 
 
 class FileFormatError(ValueError):
