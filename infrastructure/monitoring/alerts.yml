@@ -1,0 +1,55 @@
+groups:
+  - name: eduintel
+    rules:
+      - alert: ApiDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: API is not being scraped (down or unreachable)
+      - alert: WorkerDown
+        expr: up{job="worker"} == 0
+        for: 5m
+        labels: {severity: critical}
+        annotations:
+          summary: Import / training worker is down
+      - alert: HighServerErrorRate
+        expr: |
+          sum(rate(eduintel_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(eduintel_http_requests_total[5m])), 1e-9) > 0.02
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: More than 2% of API requests fail with 5xx
+      - alert: SlowApi
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(eduintel_http_request_duration_seconds_bucket[5m]))) > 1.5
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: API p95 latency above 1.5 s
+      - alert: ImportFailures
+        expr: eduintel_import_jobs{status="failed"} > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Import jobs failed in the last 24 h
+      - alert: StaleData
+        expr: eduintel_data_freshness_seconds{synthetic="false"} > 3 * 86400
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: No successful real-data import for an organization in 3 days
+      - alert: GoldAwaitingReview
+        expr: eduintel_gold_versions_pending_review > 0
+        for: 2d
+        labels: {severity: info}
+        annotations:
+          summary: A gold version has waited 2 days for privacy review
+      - alert: SlowInference
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(eduintel_model_inference_seconds_bucket[10m]))) > 0.25
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: Model inference p95 above 250 ms

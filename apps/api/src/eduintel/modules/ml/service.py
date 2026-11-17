@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from eduintel.core.config import Settings
 from eduintel.core.errors import AppError, ConflictError, NotFoundError, PermissionDeniedError
+from eduintel.core.observability import INFERENCE_LATENCY
 from eduintel.modules.audit.service import ActorType, AuditContext, record
 from eduintel.modules.datasets.service import approved_training_version
 from eduintel.modules.identity.principal import Principal
@@ -340,6 +341,7 @@ async def score(
     started = datetime.now(UTC)
     value = float(pipeline.predict(pl.DataFrame(row).select(performance.FEATURES))[0])
     latency_ms = (datetime.now(UTC) - started).total_seconds() * 1000
+    INFERENCE_LATENCY.labels(task=model.task).observe(latency_ms / 1000)
     low, high = model.evaluation.get("prediction_interval_80", [None, None])
     logger.info("inference", extra={"model_version": str(model.id), "latency_ms": latency_ms})
     return {

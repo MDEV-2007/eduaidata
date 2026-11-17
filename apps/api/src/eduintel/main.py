@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -15,12 +16,14 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, JSONResponse
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from sqlalchemy import text
 
 from eduintel.core.config import Settings, get_settings
 from eduintel.core.db import Database
 from eduintel.core.errors import register_error_handlers
 from eduintel.core.logging import configure_logging, request_id_var
+from eduintel.core.observability import HTTP_LATENCY, HTTP_REQUESTS, init_sentry
 from eduintel.modules.analytics.router import router as analytics_router
 from eduintel.modules.api_keys.public import router as public_router
 from eduintel.modules.api_keys.public import usage_middleware
@@ -37,6 +40,7 @@ from eduintel.modules.ml.router import router as ml_router
 from eduintel.modules.organizations.router import router as organizations_router
 from eduintel.modules.research.router import router as research_router
 from eduintel.modules.warehouse import clickhouse
+from eduintel.ops import gauge_loop
 
 logger = logging.getLogger("eduintel.http")
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9-]{8,64}$")
@@ -54,7 +58,12 @@ async def request_context(
         response = await call_next(request)
     finally:
         request_id_var.reset(token)
-    elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    elapsed = time.perf_counter() - started
+    elapsed_ms = round(elapsed * 1000, 1)
+    route = request.scope.get("route")
+    template = getattr(route, "path", None) or "unmatched"
+    HTTP_REQUESTS.labels(request.method, template, str(response.status_code)).inc()
+    HTTP_LATENCY.labels(request.method, template).observe(elapsed)
     response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -79,6 +88,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.db = Database(settings.database_url.get_secret_value())
+        gauges = (
+            asyncio.create_task(gauge_loop(app.state.db.sessionmaker))
+            if settings.metrics_enabled
+            else None
+        )
         if not hasattr(app.state, "object_store"):
             app.state.object_store = build_object_store(settings)
         queue = ArqJobQueue(settings.redis_url.get_secret_value())
@@ -90,6 +104,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
+            if gauges is not None:
+                gauges.cancel()
             await queue.close()
             await limiter.close()
             clickhouse_client = getattr(app.state, "clickhouse", None)
@@ -107,6 +123,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     register_error_handlers(app)
+
+    init_sentry(settings, "api")
+    if settings.metrics_enabled:
+
+        @app.get("/metrics", include_in_schema=False)
+        async def metrics() -> Response:
+            # Internal only: nginx does not route /metrics; Prometheus scrapes api:8000.
+            return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     app.middleware("http")(usage_middleware)
     app.middleware("http")(request_context)

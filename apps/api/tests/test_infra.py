@@ -45,3 +45,10 @@ async def test_ready_reports_dependencies(anon: AsyncClient) -> None:
     body = (await anon.get("/ready")).json()
     assert body["checks"]["postgres"] is True
     assert "clickhouse" in body["checks"]
+
+
+async def test_metrics_endpoint_exposes_request_counters(anon: AsyncClient) -> None:
+    await anon.get("/health")
+    text = (await anon.get("/metrics")).text
+    assert 'eduintel_http_requests_total{method="GET",route="/health",status="200"}' in text
+    assert "eduintel_import_jobs" in text

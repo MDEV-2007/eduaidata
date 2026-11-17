@@ -6,6 +6,7 @@ Run: ``arq eduintel.worker.WorkerSettings``
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
@@ -13,16 +14,19 @@ from typing import Any, ClassVar
 from arq import cron
 from arq.connections import RedisSettings
 from arq.worker import func
+from prometheus_client import start_http_server
 from sqlalchemy import or_, select
 
 from eduintel import models as _models  # noqa: F401  (register all tables)
 from eduintel.core.config import get_settings
 from eduintel.core.db import Database
 from eduintel.core.logging import configure_logging
+from eduintel.core.observability import IMPORT_DURATION, TRAINING_RUNS, init_sentry
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
 from eduintel.modules.ingestion.pipeline import STALE_PROCESSING, PipelineDeps, process_import
 from eduintel.modules.ingestion.queue import PROCESS_IMPORT, TRAIN_MODEL, ArqJobQueue
 from eduintel.modules.ingestion.storage import build_object_store
+from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.ml.service import TrainingDeps, train_model
 from eduintel.modules.warehouse.gold import get_async_client
 
@@ -32,6 +36,9 @@ _settings = get_settings()
 
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging(_settings.log_level)
+    init_sentry(_settings, "worker")
+    if _settings.metrics_enabled:
+        start_http_server(9101)  # scraped by Prometheus on the private network
     db = Database(_settings.database_url.get_secret_value())
     ctx["db"] = db
     ctx["queue"] = ArqJobQueue(_settings.redis_url.get_secret_value())
@@ -49,7 +56,13 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 async def process_import_task(ctx: dict[str, Any], job_id: str) -> None:
+    started = time.perf_counter()
     await process_import(ctx["deps"], uuid.UUID(job_id))
+    async with ctx["db"].sessionmaker() as session:
+        status = await session.scalar(
+            select(ImportJob.status).where(ImportJob.id == uuid.UUID(job_id))
+        )
+    IMPORT_DURATION.labels(status=status or "unknown").observe(time.perf_counter() - started)
 
 
 async def train_model_task(ctx: dict[str, Any], model_version_id: str) -> None:
@@ -58,6 +71,16 @@ async def train_model_task(ctx: dict[str, Any], model_version_id: str) -> None:
         TrainingDeps(deps.settings, deps.sessionmaker, deps.store, deps.clickhouse),
         uuid.UUID(model_version_id),
     )
+    async with ctx["db"].sessionmaker() as session:
+        row = (
+            await session.execute(
+                select(ModelVersion.task, ModelVersion.training_status).where(
+                    ModelVersion.id == uuid.UUID(model_version_id)
+                )
+            )
+        ).first()
+    if row is not None:
+        TRAINING_RUNS.labels(task=row[0], status=row[1]).inc()
 
 
 async def sweep_pending(ctx: dict[str, Any]) -> None:
