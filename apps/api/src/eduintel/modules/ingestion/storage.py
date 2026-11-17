@@ -75,7 +75,7 @@ class S3ObjectStore:
             self.client.make_bucket(self.bucket)
         rule = Rule(
             ENABLED,
-            rule_filter=Filter(prefix=""),
+            rule_filter=Filter(prefix="uploads/"),  # never model artifacts
             rule_id="expire-quarantine",
             expiration=Expiration(days=self.retention_days),
         )

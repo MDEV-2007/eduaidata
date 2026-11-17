@@ -14,3 +14,8 @@ data.
 
 ## Consequences
 + Smaller images and attack surface early.
+
+## Update (Phase 5, 2026-11-17)
+Phase 5 ships with scikit-learn and a NumPy Rasch implementation; no PyTorch. MLflow is
+still deferred: all models so far are trained on synthetic data, and the PostgreSQL model
+registry (`ml_model_versions`, docs/ML_STRATEGY.md) records every field ai.md 9.4 asks for.

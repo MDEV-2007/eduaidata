@@ -116,6 +116,9 @@ class RecordingQueue:
     async def enqueue_import(self, job_id: uuid.UUID) -> None:
         self.enqueued.append(job_id)
 
+    async def enqueue_training(self, model_version_id: uuid.UUID) -> None:
+        self.enqueued.append(model_version_id)
+
 
 @pytest.fixture
 async def session(db: Database) -> AsyncIterator[AsyncSession]:

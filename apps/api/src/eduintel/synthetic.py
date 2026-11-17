@@ -46,6 +46,12 @@ def _month_start(start: date, offset: int) -> date:
     return date(start.year + month // 12, month % 12 + 1, 1)
 
 
+def item_difficulties(seed: int) -> dict[tuple[str, int], float]:
+    """Ground-truth Rasch difficulties the generator uses (for calibration validation)."""
+    rng = random.Random(seed)
+    return {(s, q): rng.gauss(0.0, 1.0) for s in SUBJECTS for q in range(QUESTIONS_PER_SUBJECT)}
+
+
 def generate(
     out_dir: Path,
     *,

@@ -8,6 +8,7 @@ from eduintel.modules.data_sources.models import DataContract, DataSource, Dimen
 from eduintel.modules.datasets.models import Dataset, DatasetVersion
 from eduintel.modules.identity.models import RoleAssignment, User, UserSession
 from eduintel.modules.ingestion.models import ImportJob
+from eduintel.modules.ml.models import ItemCalibration, ModelVersion
 from eduintel.modules.organizations.models import Organization
 
 __all__ = [
@@ -18,6 +19,8 @@ __all__ = [
     "DatasetVersion",
     "DimensionLabel",
     "ImportJob",
+    "ItemCalibration",
+    "ModelVersion",
     "Organization",
     "RoleAssignment",
     "User",

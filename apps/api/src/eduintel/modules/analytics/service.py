@@ -35,6 +35,7 @@ from eduintel.modules.datasets.service import published_version
 from eduintel.modules.identity.principal import Principal
 from eduintel.modules.identity.rbac import Permission
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
+from eduintel.modules.ml.service import FIT_RANGE, deployed_calibration
 from eduintel.modules.warehouse.gold import GOLD_DATASET
 
 Granularity = Literal["month", "quarter", "year"]
@@ -459,9 +460,15 @@ class Analytics:
             f"FROM ei_gold.question_cells WHERE {where} GROUP BY question_id",
             params,
         )
+        calibration = await deployed_calibration(
+            self.session,
+            organization_id=self.scope.filters.organization_id,
+            is_synthetic=self.scope.filters.synthetic,
+        )
         items: list[dict[str, Any]] = []
         for row in rows:
             n = int(row["n"])
+            item = calibration.get(row["question_id"])
             correct = rate(int(row["c"]), n)
             disc = None if row["disc"] is None else float(row["disc"])
             flags = []
@@ -482,6 +489,9 @@ class Analytics:
                     "unanswered_rate": r(rate(int(row["u"]), n), 4),
                     "response_time_ms_approx": int(row["rt"]) if row["rt"] is not None else None,
                     "discrimination_index": r(disc, 3),
+                    "irt_difficulty": r(item.difficulty, 3) if item else None,
+                    "irt_standard_error": r(item.standard_error, 3) if item else None,
+                    "calibration_status": _calibration_status(item),
                     "flags": flags,
                 }
             )
@@ -566,6 +576,14 @@ class Analytics:
             "last_period": row["last"].isoformat() if row["cells"] else None,
         }
         return self.envelope(data)
+
+
+def _calibration_status(item: Any) -> str:
+    if item is None:
+        return "uncalibrated"
+    low, high = FIT_RANGE
+    fits = low <= item.infit <= high and low <= item.outfit <= high
+    return "calibrated" if fits else "misfit"
 
 
 async def open_scope(

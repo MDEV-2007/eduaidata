@@ -26,6 +26,7 @@ from eduintel.modules.ingestion.queue import JobQueue
 from eduintel.modules.ingestion.storage import ObjectStore
 
 _SNIFF_BYTES = 8192
+UPLOAD_PREFIX = "uploads/"  # bucket lifecycle expiry applies to this prefix only
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,7 +115,7 @@ async def create_import(
             return IntakeResult(existing, deduplicated=True)
 
         job_id = uuid.uuid4()
-        key = f"{source.organization_id}/{source.id}/{job_id}.{fmt}"
+        key = f"{UPLOAD_PREFIX}{source.organization_id}/{source.id}/{job_id}.{fmt}"
         await store.put_file(key, path)
 
     job = ImportJob(

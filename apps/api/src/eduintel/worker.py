@@ -21,8 +21,9 @@ from eduintel.core.db import Database
 from eduintel.core.logging import configure_logging
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
 from eduintel.modules.ingestion.pipeline import STALE_PROCESSING, PipelineDeps, process_import
-from eduintel.modules.ingestion.queue import PROCESS_IMPORT, ArqJobQueue
+from eduintel.modules.ingestion.queue import PROCESS_IMPORT, TRAIN_MODEL, ArqJobQueue
 from eduintel.modules.ingestion.storage import build_object_store
+from eduintel.modules.ml.service import TrainingDeps, train_model
 from eduintel.modules.warehouse.gold import get_async_client
 
 logger = logging.getLogger("eduintel.worker")
@@ -49,6 +50,14 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 async def process_import_task(ctx: dict[str, Any], job_id: str) -> None:
     await process_import(ctx["deps"], uuid.UUID(job_id))
+
+
+async def train_model_task(ctx: dict[str, Any], model_version_id: str) -> None:
+    deps: PipelineDeps = ctx["deps"]
+    await train_model(
+        TrainingDeps(deps.settings, deps.sessionmaker, deps.store, deps.clickhouse),
+        uuid.UUID(model_version_id),
+    )
 
 
 async def sweep_pending(ctx: dict[str, Any]) -> None:
@@ -95,7 +104,10 @@ async def mark_expired_files(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [func(process_import_task, name=PROCESS_IMPORT)]
+    functions: ClassVar[list[Any]] = [
+        func(process_import_task, name=PROCESS_IMPORT),
+        func(train_model_task, name=TRAIN_MODEL),
+    ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_pending, minute=set(range(0, 60, 2)), run_at_startup=True),
         cron(mark_expired_files, hour={3}, minute={15}),

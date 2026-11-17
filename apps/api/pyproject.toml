@@ -21,6 +21,9 @@ dependencies = [
     "arq>=0.26",
     "minio>=7.2",
     "python-multipart>=0.0.18",
+    "numpy>=2.1",
+    "scipy>=1.14",
+    "scikit-learn>=1.6",
 ]
 
 [dependency-groups]
@@ -59,7 +62,9 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 "src/eduintel/synthetic.py" = ["S311"]  # not security-relevant randomness
 "src/eduintel/modules/warehouse/gold.py" = ["S608"]  # SQL built only from constants
 "src/eduintel/modules/analytics/service.py" = ["S608"]  # fixed identifiers; values bound
+"src/eduintel/modules/ml/service.py" = ["S608"]  # fixed identifiers; values bound
 "tests/test_analytics.py" = ["F811"]  # pytest fixtures imported from another module
+"tests/test_ml.py" = ["F811"]
 
 [tool.mypy]
 strict = true
@@ -68,7 +73,7 @@ mypy_path = "src"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["clickhouse_connect.*", "pyotp.*", "arq.*", "minio.*"]
+module = ["clickhouse_connect.*", "pyotp.*", "arq.*", "minio.*", "sklearn.*", "scipy.*", "joblib.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

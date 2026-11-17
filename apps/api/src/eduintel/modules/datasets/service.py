@@ -192,9 +192,14 @@ async def review_version(
     dataset = await _visible_dataset(session, principal, version.dataset_id)
     if not principal.has(Permission.DATASET_PROMOTE, dataset.organization_id):
         raise PermissionDeniedError("Missing permission: dataset:promote")
-    if dataset.layer != Layer.GOLD.value:
-        raise ConflictError("Only gold datasets are promoted")
-    if version.privacy_status != PrivacyStatus.PENDING_REVIEW.value:
+    # Gold: publication review. Silver: approval for ML training (silver:read:approved);
+    # silver is never published either way.
+    reviewable = (
+        PrivacyStatus.PENDING_REVIEW
+        if dataset.layer == Layer.GOLD.value
+        else PrivacyStatus.RESTRICTED
+    )
+    if version.privacy_status != reviewable.value:
         raise ConflictError(f"Version is {version.privacy_status}")
     if not version.is_current:
         # Only the newest build's cells are retained in gold (plus the published one).
@@ -209,7 +214,26 @@ async def review_version(
         organization_id=dataset.organization_id,
         resource_type="dataset_version",
         resource_id=version.id,
-        metadata={"dataset": dataset.name, "version": version.version},
+        metadata={"dataset": dataset.name, "layer": dataset.layer, "version": version.version},
     )
     await session.commit()
     return version
+
+
+async def approved_training_version(
+    session: AsyncSession, *, organization_id: uuid.UUID, name: str, is_synthetic: bool
+) -> DatasetVersion | None:
+    """The current silver version, if it has been approved for ML training."""
+    stmt = (
+        select(DatasetVersion)
+        .join(Dataset, Dataset.id == DatasetVersion.dataset_id)
+        .where(
+            Dataset.organization_id == organization_id,
+            Dataset.name == name,
+            Dataset.layer == Layer.SILVER.value,
+            Dataset.is_synthetic == is_synthetic,
+            DatasetVersion.is_current.is_(True),
+            DatasetVersion.privacy_status == PrivacyStatus.APPROVED.value,
+        )
+    )
+    return await session.scalar(stmt)
