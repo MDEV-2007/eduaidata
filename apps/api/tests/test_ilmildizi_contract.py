@@ -4,6 +4,7 @@ the IlmIldizi test suite) pass the draft IlmIldizi contracts end to end."""
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 from eduintel.modules.ingestion.pipeline import PipelineDeps
@@ -43,6 +44,17 @@ async def test_ilmildizi_export_sample_passes_draft_contracts(
         job = await _run(platform.admin, deps, upload)
         assert job["status"] == "completed", job
         assert job["accepted_rows"] == payload.count(b"\n")
+
+    # G1: the unknown time is stored as NULL in ClickHouse; measured ones keep their value.
+    result = await deps.clickhouse.query(
+        "SELECT question_id = {q:UUID} AS unknown, response_time_ms "
+        "FROM ei_silver.question_responses FINAL WHERE source_id = {s:UUID}",
+        parameters={"q": uuid.uuid5(uuid.UUID(source), "q:999"), "s": source},
+    )
+    stored = result.result_rows
+    assert len(stored) == 10
+    assert [t for unknown, t in stored if unknown] == [None]
+    assert all(t == 7000 for unknown, t in stored if not unknown)
 
 
 async def test_draft_contract_cannot_activate_on_a_real_source(platform: Platform) -> None:

@@ -136,3 +136,21 @@ deletion and by any `Profile` delete; deleted (inactive) accounts are no longer 
 3. EduIntelligence pull sync engine (already built against a synthetic `eduexport`
    simulator, see docs/SYNC_ENGINE.md) pointed at IlmIldizi **staging**.
 4. Separate authorization before production and before importing real learner data.
+
+## 7. Schema change for v1.1.0 (ClickHouse migration 0005)
+
+`ALTER TABLE ei_bronze|ei_silver.question_responses MODIFY COLUMN response_time_ms
+Nullable(UInt32)` — reviewed 2026-11-18.
+
+- **Upgrade:** existing values are kept; the mutation rewrites the column's parts (fast at
+  the current size; on very large tables run it in a quiet window). Applied locally:
+  both columns `Nullable(UInt32)`, no unfinished mutations.
+- **Reads:** gold `quantileExact` and the analytics response-time mean
+  (`RESPONSE_TIME_EXPR`) skip NULLs; a month with no measured time yields NULL, never 0
+  (`tests/test_response_time.py`).
+- **Old backups:** a backup taken before 0005 restores with the old column type and an
+  `ei_meta.schema_migrations` without 0005; the next `migrate-clickhouse` re-applies it.
+  Verified with a scratch restore of `20261117T135043Z-monthly` (passed).
+- **Rollback:** there is no down migration. Rolling back the application is safe with the
+  Nullable column (older code never writes NULL). Reverting the column to `UInt32` would
+  fail while NULLs exist and is not needed.

@@ -5,7 +5,7 @@ State (2026-11-18): everything is prepared up to the real-data switch.
 | Step | Status |
 |------|--------|
 | eduexport implemented (IlmIldizi `feat/eduexport`, contract v1.1.0, 12 tests, full suite green) | done |
-| PR `feat/eduexport` → `main` in IlmIldizi | open it in GitHub (the local `gh` CLI is not logged in) |
+| PR `feat/eduexport` → `main` in IlmIldizi | opened after the final G1 verification; not merged |
 | Secrets generated: `.env` (`EI_EDUEXPORT_*`) and `.local/ilmildizi-server-eduexport.env` (server lines) | done, never committed |
 | EduIntelligence org `IlmIldizi`, source `ilmildizi-eduexport` (type platform, api_pull), contracts v1.1.0 | registered as **draft** (`legal_basis: pending`) |
 | Sync guard | `EI_EDUEXPORT_REAL_DATA_APPROVED=false`: the worker refuses to pull (verified) |
@@ -13,10 +13,22 @@ State (2026-11-18): everything is prepared up to the real-data switch.
 
 ## 1. Deploy eduexport to IlmIldizi production (owner, on the server)
 
-1. Merge `feat/eduexport` into `main` after CI passes.
+1. Merge the `feat/eduexport` PR into `main` after CI passes (never deploy the branch
+   itself; the server must only ever pull `main`).
 2. Append the lines from `.local/ilmildizi-server-eduexport.env` to `/opt/ilmildizi/.env`.
    Keep an offline copy of `EDUEXPORT_PSEUDONYM_SECRET`; then delete the local file.
-3. Backend deploy (AGENTS.md; the web container applies the `eduexport` migration on start):
+3. Before deploying, confirm the server is on `main` and will receive the merge
+   (in 2026-11 the server once ran a feature branch):
+
+   ```bash
+   cd /opt/ilmildizi && git branch --show-current     # must print: main
+   git fetch origin main && git cat-file -e origin/main:backend/eduexport/migrations/0001_initial.py && echo merged
+   # (works for merge, squash and rebase merges)
+   ```
+
+   Run IlmIldizi's own backup first (`deploy/scripts/backup.sh`). The only migration is
+   `eduexport/0001` (creates one new table, no change to existing tables).
+4. Backend deploy (AGENTS.md; the `web` command runs `manage.py migrate` before gunicorn):
 
    ```bash
    cd /opt/ilmildizi && \
@@ -25,10 +37,10 @@ State (2026-11-18): everything is prepared up to the real-data switch.
    docker compose exec nginx nginx -s reload
    ```
 
-4. Check: an unsigned request must be refused:
+5. Check: an unsigned request must be refused:
    `curl -s -o /dev/null -w "%{http_code}\n" https://ilmildizi.uz/api/eduexport/v1/labels` → `401`.
 
-The endpoint returns data only to signed requests; nothing is pulled until step 3 below.
+The endpoint returns data only to signed requests; nothing is pulled before section 3.
 
 ## 2. Legal gate (owner — cannot be replaced by an engineering switch)
 

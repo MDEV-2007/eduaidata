@@ -40,7 +40,9 @@ class EduExportSimulator:
         seed: int = 7,
         learners: int = 120,
         months: int = 3,
+        is_synthetic: bool = True,
     ) -> None:
+        self.is_synthetic = is_synthetic  # False only to test the real-data guards
         self.key_id = key_id
         self.secret = secret.encode()
         generate(data_dir, seed=seed, learners=learners, months=months)
@@ -95,7 +97,7 @@ class EduExportSimulator:
                 "contract": dataset,
                 "contract_version": "1.0.0",
                 "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "is_synthetic": True,
+                "is_synthetic": self.is_synthetic,
                 "records": rows,
                 "next_cursor": _encode(end),
                 "has_more": end < len(self.data[dataset]),

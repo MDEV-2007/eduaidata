@@ -41,6 +41,14 @@ from eduintel.modules.warehouse.gold import GOLD_DATASET
 Granularity = Literal["month", "quarter", "year"]
 MIN_TREND_PERIODS = 3
 
+# Response-weighted mean of monthly median response times. Months whose median is NULL
+# (no measured time, eduexport G1) are left out of numerator AND denominator; counting
+# their responses in the denominator would pull the result towards zero.
+RESPONSE_TIME_EXPR = (
+    "sumIf(median_response_time_ms * responses, median_response_time_ms IS NOT NULL) / "
+    "nullIf(sumIf(responses, median_response_time_ms IS NOT NULL), 0)"
+)
+
 # Filters each cell table can honour (the others are reported as ignored).
 _SUPPORTED: dict[str, frozenset[str]] = {
     "performance_cells": frozenset({"date", "subject", "grade", "assessment_type"}),
@@ -461,7 +469,7 @@ class Analytics:
         rows = await self._rows(
             "SELECT question_id, any(subject_id) AS subj, any(topic_id) AS topic, "
             "sum(responses) AS n, sum(correct) AS c, sum(incorrect) AS i, sum(unanswered) AS u, "
-            "sum(median_response_time_ms * responses) / sum(responses) AS rt, "
+            f"{RESPONSE_TIME_EXPR} AS rt, "
             "sumIf(discrimination_index * responses, discrimination_index IS NOT NULL) / "
             "nullIf(sumIf(responses, discrimination_index IS NOT NULL), 0) AS disc "
             f"FROM ei_gold.question_cells WHERE {where} GROUP BY question_id",

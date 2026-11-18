@@ -24,7 +24,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from eduintel.modules.audit.service import ActorType, AuditContext, Outcome, record
 from eduintel.modules.data_sources import service as sources
-from eduintel.modules.data_sources.models import DataSource, LabelKind
+from eduintel.modules.data_sources.models import (
+    ContractStatus,
+    DataContract,
+    DataSource,
+    LabelKind,
+)
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
 from eduintel.modules.ingestion.pipeline import PipelineDeps, process_import
 from eduintel.modules.ingestion.service import UploadManifest, intake
@@ -282,6 +287,19 @@ async def sync_source(
                 "refusing to pull real learner data: EI_EDUEXPORT_REAL_DATA_APPROVED is not set "
                 "(requires the legal gate and explicit approval)"
             )
+        # Nothing (not even labels) is pulled until every record dataset has an active
+        # contract. A real source's contract cannot activate while legal_basis is pending.
+        active = set(
+            await session.scalars(
+                select(DataContract.dataset).where(
+                    DataContract.source_id == source.id,
+                    DataContract.status == ContractStatus.ACTIVE.value,
+                )
+            )
+        )
+        missing = [d for d in RECORD_DATASETS if d not in active]
+        if missing:
+            raise SyncError(f"no active contract for {', '.join(missing)}; nothing pulled")
         session.expunge(source)
 
     results: list[DatasetResult] = []

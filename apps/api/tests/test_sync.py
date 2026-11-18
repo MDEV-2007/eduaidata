@@ -19,6 +19,7 @@ from eduintel.modules.sync.simulator import EduExportSimulator
 
 from .test_data_platform import (  # noqa: F401  (fixtures)
     Platform,
+    _contract,
     _source,
     ch,
     deps,
@@ -26,6 +27,11 @@ from .test_data_platform import (  # noqa: F401  (fixtures)
 )
 
 KEY, SECRET = "k-test", "s3cret-for-tests"
+_CONTRACT_DIR = Path(__file__).resolve().parents[3] / "data" / "contracts" / "ilmildizi"
+ILMILDIZI_CONTRACTS = {
+    name: (_CONTRACT_DIR / f"{name}.v1.1.0.yaml").read_text("utf-8")
+    for name in ("assessment_attempts", "question_responses")
+}
 
 
 def _client(sim: EduExportSimulator, secret: str = SECRET) -> EduExportClient:
@@ -188,3 +194,33 @@ async def test_client_rejects_oversized_pages(tmp_path: Path) -> None:
     client = EduExportClient("http://x.invalid", KEY, SECRET, http=http, allow_insecure=True)
     with pytest.raises(EduExportError, match="more records"):
         await client.page("labels", limit=5)
+
+
+async def test_real_source_stays_blocked_while_legal_basis_is_pending(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both production guards, independently: the approval flag and the pending contract."""
+    real = uuid.UUID(await _source(platform.admin, platform.org, source_type="platform"))
+    for name in ("assessment_attempts", "question_responses"):
+        contract = await _contract(platform.admin, str(real), ILMILDIZI_CONTRACTS[name])
+        refused = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
+        assert refused.status_code != 200  # legal_basis: pending
+    sim = EduExportSimulator(
+        tmp_path, key_id=KEY, secret=SECRET, learners=20, months=1, is_synthetic=False
+    )
+    client = _client(sim)
+
+    # Guard 1: EI_EDUEXPORT_REAL_DATA_APPROVED=false refuses before any request.
+    monkeypatch.setattr(deps.settings, "eduexport_real_data_approved", False)
+    with pytest.raises(SyncError, match="real learner data"):
+        await sync_source(deps, client, real)
+    assert sim.requests == 0
+
+    # Guard 2: even with the flag set, pending contracts block everything (labels too).
+    monkeypatch.setattr(deps.settings, "eduexport_real_data_approved", True)
+    with pytest.raises(SyncError, match="no active contract"):
+        await sync_source(deps, client, real)
+    assert sim.requests == 0
+    async with deps.sessionmaker() as session:
+        jobs = (await session.scalars(select(ImportJob).where(ImportJob.source_id == real))).all()
+    assert jobs == []
