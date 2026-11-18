@@ -1,11 +1,11 @@
 # IlmIldizi `eduexport` — Data Contract (DRAFT v1)
 
-Status: **draft, not approved, not implemented in IlmIldizi.** Written from a read-only
-reading of the IlmIldizi source (`backend/tests_app/models.py`, `learning/models.py`,
-`accounts/models.py`, 2026-11-18). No IlmIldizi file was changed, no database was
-accessed, no real data was read. Implementing `eduexport` inside IlmIldizi needs the
-owner's explicit authorization; connecting to production and importing real learner data
-each need a further explicit authorization and the legal gate
+Status: **draft v1.0.0. Implemented in IlmIldizi on branch `feat/eduexport`** (authorized
+by the owner on 2026-11-18; not merged, not deployed, disabled until configured).
+Tested only with synthetic fixtures; an IlmIldizi-generated sample passes the draft
+contracts in `data/contracts/ilmildizi/` (`tests/test_ilmildizi_contract.py`). No
+IlmIldizi database was accessed and no real data was read. Connecting to production and
+importing real learner data each still need explicit authorization and the legal gate
 ([DATA_GOVERNANCE.md §7](DATA_GOVERNANCE.md)).
 
 Facts below are marked **verified** (seen in source code), **assumption** or **unknown**.
@@ -113,20 +113,19 @@ label API rejects anything resembling contact details.
 ### 4.4 `deletions`
 
 Tombstones `{learner_pseudonym, deleted_at}` for deleted profiles, so EduIntelligence can
-erase the learner's rows. **IlmIldizi has no such feed today** (CASCADE delete, verified):
-needs a small `ExportTombstone` table written on profile deletion — part of the
-authorized `eduexport` work.
+erase the learner's rows. Implemented: `ExportTombstone` rows are written by self-service account
+deletion and by any `Profile` delete; deleted (inactive) accounts are no longer exported.
 
 ## 5. Gaps and decisions for the owner
 
 | # | Gap | Proposal |
 |---|-----|----------|
-| G1 | `time_spent_sec` nullable; canonical `response_time_ms` is required | export `0` and flag `time_known=false` in contract v1.1, or make the canonical field optional |
+| G1 | `time_spent_sec` nullable; canonical `response_time_ms` is required | **open**: v1 exports `0`; decide between a `time_known` flag (v1.1) or an optional canonical field |
 | G2 | no `updated_at` on Attempt / AttemptAnswer | 30-day re-read window now; add `updated_at` later |
 | G3 | no grade level | `0` = unknown; analytics treat grade 0 as "not recorded" |
 | G4 | Question / TestSet not versioned | export `question_key` only; edits to a question change its statistics silently — document, consider versioning in IlmIldizi |
-| G5 | profile deletion leaves no trace | tombstone table (§4.4) |
-| G6 | staff/test accounts mixed with learners | owner to confirm a role flag to exclude |
+| G5 | profile deletion leaves no trace | **done**: `ExportTombstone` + `deletions` feed (EduIntelligence does not consume it yet) |
+| G6 | staff/test accounts mixed with learners | **done**: only `Profile.role = student`, active, non-staff accounts are exported |
 | G7 | minors present? consent wording? | legal gate, before any real data |
 
 ## 6. Implementation steps (each needs approval)

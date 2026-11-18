@@ -1,0 +1,9 @@
+{"kind": "subject", "key": "subj:1", "label": "Tarix"}
+{"kind": "subject", "key": "subj:2", "label": "Ona tili"}
+{"kind": "subject", "key": "subj:3", "label": "Matematika"}
+{"kind": "subject", "key": "subj:4", "label": "Biologiya"}
+{"kind": "topic", "key": "topic:1", "label": "Algebra asoslari"}
+{"kind": "assessment", "key": "test:1", "label": "Algebra testi"}
+{"kind": "question", "key": "q:1", "label": "Matematika Q1"}
+{"kind": "question", "key": "q:2", "label": "Matematika Q2"}
+{"kind": "question", "key": "q:3", "label": "Matematika Q3"}

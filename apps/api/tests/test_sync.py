@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from eduintel.modules.ingestion.models import ImportJob
 from eduintel.modules.ingestion.pipeline import PipelineDeps
-from eduintel.modules.sync.client import EduExportClient, EduExportError, signature
+from eduintel.modules.sync.client import EduExportClient, EduExportError, canonical_query, signature
 from eduintel.modules.sync.engine import SyncError, sync_source
 from eduintel.modules.sync.models import SyncState
 from eduintel.modules.sync.simulator import EduExportSimulator
@@ -125,3 +125,11 @@ async def test_bad_signature_and_real_data_guard(
     real = uuid.UUID(await _source(platform.admin, platform.org, source_type="platform"))
     with pytest.raises(SyncError, match="real learner data"):
         await sync_source(deps, _client(sim), real)
+
+
+def test_signature_matches_shared_vector() -> None:
+    """Same vector is asserted in IlmIldizi's tests/test_eduexport.py."""
+    query = canonical_query({"limit": "5", "cursor": "WzAsIDBd"})
+    assert query == "cursor=WzAsIDBd&limit=5"
+    got = signature(b"k" * 32, "GET", "/api/eduexport/v1/labels", query, "1700000000")
+    assert got == "0fbed5d11dcfd0ce31ef9efd10c932f254aa20f83247e13543be367a26d68837"
