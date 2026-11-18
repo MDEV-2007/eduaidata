@@ -238,6 +238,11 @@ def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
         return 0
     if args.backup_cmd in ("archive", "fetch", "telegram-check"):
         return asyncio.run(_telegram_command(settings, args))
+    if args.backup_cmd == "import-manifest":
+        manifest = json.loads(Path(args.path).read_text())
+        backup_id = archival.import_manifest(settings, backup_service.registry(settings), manifest)
+        print(f"Registered {backup_id} from local chunks; run a scratch restore to test it.")
+        return 0
     if args.backup_cmd == "import-index":
         index = json.loads(Path(args.path).read_text())
         backup_id = archival.import_index(backup_service.registry(settings), index)
@@ -284,7 +289,11 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     keygen = bsub.add_parser("keygen")
     keygen.add_argument("key_id")
     run = bsub.add_parser("run")
-    run.add_argument("--kind", choices=["daily", "weekly", "monthly", "manual"], default="manual")
+    run.add_argument(
+        "--kind",
+        choices=["daily", "weekly", "monthly", "manual", "model-release"],
+        default="manual",
+    )
     listing = bsub.add_parser("list")
     listing.add_argument("--limit", type=int, default=20)
     rest = bsub.add_parser("restore")
@@ -298,8 +307,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     fetch.add_argument("backup_id")
     imp = bsub.add_parser("import-index", help="Register a backup from its Telegram index file")
     imp.add_argument("path")
+    imf = bsub.add_parser("import-manifest", help="Register local chunks from <id>.manifest.json")
+    imf.add_argument("path")
     bsub.add_parser("telegram-check", help="Check bot token and channel access")
     bsub.add_parser("scheduler", help="Run overdue backups forever (backup container)")
+    mdoc = sub.add_parser("metrics-doc", help="Write docs/METRIC_REGISTRY.md from the registry")
+    mdoc.add_argument("--out", default="docs/METRIC_REGISTRY.md")
     sync = sub.add_parser("sync", help="Pull sync: run (configured source) | demo (simulator)")
     ssub = sync.add_subparsers(dest="sync_cmd", required=True)
     ssub.add_parser("run")
@@ -310,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     demo.add_argument("--months", type=int, default=3)
     args = parser.parse_args(argv)
 
+    if args.command == "metrics-doc":  # needs no settings or database
+        from eduintel.modules.semantic import registry as metric_registry  # noqa: PLC0415
+
+        Path(args.out).write_text(metric_registry.markdown(), encoding="utf-8")
+        print(f"Wrote {args.out}")
+        return 0
     if args.command == "generate-synthetic":  # needs no settings or database
         return _generate_synthetic(args.out, args.seed, args.learners, args.months)
 

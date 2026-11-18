@@ -23,6 +23,7 @@ services:
       retries: 20
 
   clickhouse:
+    deploy: {resources: {limits: {memory: "${EI_CLICKHOUSE_MEMORY:-6g}", cpus: "${EI_CLICKHOUSE_CPUS:-4}"}}}
     image: clickhouse/clickhouse-server:24.8-alpine
     restart: unless-stopped
     environment:
@@ -84,6 +85,7 @@ services:
     restart: "no"
 
   api:
+    deploy: {resources: {limits: {memory: "${EI_API_MEMORY:-1g}", cpus: "${EI_API_CPUS:-2}"}}}
     <<: *api-env
     build: { context: apps/api, target: base }
     restart: unless-stopped
@@ -101,6 +103,7 @@ services:
       retries: 10
 
   worker:
+    deploy: {resources: {limits: {memory: "${EI_WORKER_MEMORY:-4g}", cpus: "${EI_WORKER_CPUS:-4}"}}}
     <<: *api-env
     build: { context: apps/api, target: base }
     restart: unless-stopped
@@ -111,6 +114,7 @@ services:
       objectstore: { condition: service_healthy }
 
   backup:
+    deploy: {resources: {limits: {memory: "${EI_BACKUP_MEMORY:-2g}", cpus: "${EI_BACKUP_CPUS:-2}"}}}
     <<: *api-env
     build: { context: apps/api, target: backup }
     restart: unless-stopped

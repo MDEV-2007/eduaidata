@@ -15,8 +15,9 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-DATASETS = ("labels", "assessment_attempts", "question_responses")
+DATASETS = ("labels", "assessment_attempts", "question_responses", "deletions")
 MAX_PAGE = 5000
+MAX_RESPONSE_BYTES = 64 * 1024 * 1024  # a 5000-record page is a few MB
 
 
 class EduExportError(RuntimeError):
@@ -86,7 +87,11 @@ class EduExportClient:
             raise EduExportError(f"{dataset}: network error ({type(exc).__name__})") from None
         if response.status_code != 200:
             raise EduExportError(f"{dataset}: HTTP {response.status_code}")
+        if len(response.content) > MAX_RESPONSE_BYTES:
+            raise EduExportError(f"{dataset}: response larger than {MAX_RESPONSE_BYTES} bytes")
         body = response.json()
+        if len(body.get("records", [])) > int(params["limit"]):
+            raise EduExportError(f"{dataset}: source returned more records than requested")
         if body.get("contract") != dataset:
             raise EduExportError(f"{dataset}: response is for {body.get('contract')}")
         return Page(

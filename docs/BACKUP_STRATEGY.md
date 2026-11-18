@@ -42,6 +42,28 @@ The header is authenticated with every segment. The segment index detects reorde
 the final flag detects truncation and appended data. Any failure raises
 `ArchiveIntegrityError` before data is used.
 
+## Compression choice (measured, extratask.md §13.2)
+
+Measured 2026-11-18 in the backup container on the real (synthetic-data) backup
+`20261117T135043Z-monthly`: 48.6 MB tar of PostgreSQL dump + ClickHouse backup + models.
+Peak RSS of the benchmark process 372 MB (whole tar held in memory for the benchmark; the
+real pipeline streams).
+
+| Method | Size | Ratio | Time | Throughput |
+|--------|------|-------|------|-----------|
+| zstd-1 (all threads) | 24.4 MB | 1.99× | 0.04 s | 1076 MB/s |
+| **zstd-3 (all threads) — selected** | 21.8 MB | 2.23× | 0.05 s | 872 MB/s |
+| zstd-3 (1 thread) | 21.7 MB | 2.24× | 0.15 s | 302 MB/s |
+| zstd-9 (all threads) | 20.0 MB | 2.43× | 0.25 s | 183 MB/s |
+| zstd-19 (all threads) | 18.8 MB | 2.59× | 7.94 s | 6 MB/s |
+| ZIP deflate-6 | 25.5 MB | 1.91× | 14.02 s | 3 MB/s |
+| ZIP deflate-9 | 25.3 MB | 1.92× | 13.29 s | 4 MB/s |
+
+zstd-3 is smaller than ZIP and ~280× faster. zstd-19 saves another 14 % for 160× the CPU
+time — not worth it for daily backups (`EI_BACKUP_ZSTD_LEVEL` allows a higher level if
+upload size ever matters more than CPU). ClickHouse parts are already compressed (LZ4),
+which caps the achievable ratio.
+
 ## Keys
 
 - `eduintel backup keygen <id>` writes `<id>.key` (base64 of 32 random bytes) into the
@@ -54,6 +76,11 @@ the final flag detects truncation and appended data. Any failure raises
 
 ## Schedule and retention
 
+A backup holds a PostgreSQL advisory lock for its whole run; ML training jobs check it
+and defer themselves by 10 minutes (up to 6 hours), so backups never compete with
+training for CPU, RAM or disk (§17). Container CPU/RAM limits and worker concurrency are
+configurable (`EI_*_MEMORY`, `EI_*_CPUS`, `EI_WORKER_MAX_JOBS` in `.env.example`).
+
 The `backup` container runs `eduintel backup scheduler`, which checks every 15 minutes
 and runs whatever is overdue (a laptop that sleeps never misses a backup for long):
 
@@ -62,6 +89,7 @@ and runs whatever is overdue (a laptop that sleeps never misses a backup for lon
 | monthly | no verified monthly backup in the current month |
 | weekly | last weekly/monthly older than 7 days |
 | daily | last verified backup older than 24 h |
+| model-release | an ML model was deployed after the last verified backup (§14.1) |
 
 Local retention keeps `EI_BACKUP_LOCAL_KEEP` (default 2) newest local copies. An older
 local copy is deleted **only** if it is archived remotely or has another verified copy.

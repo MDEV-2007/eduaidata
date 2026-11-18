@@ -300,3 +300,18 @@ def test_status_snapshot_has_no_secrets(settings: Settings) -> None:
     assert data["telegram"]["enabled"] is True
     assert data["external"]["configured"] is False
     assert TOKEN not in path.read_text()
+
+
+def test_import_manifest_from_external_copy(settings: Settings, tmp_path: Path) -> None:
+    reg = _make_backup(settings, "m1")
+    manifest = {
+        **reg.get("m1")["manifest"],  # type: ignore[index]
+        "format": "eduintel-backup/2",
+        "chunks": [{"idx": c.idx, "size": c.size, "sha256": c.sha256} for c in reg.chunks("m1")],
+    }
+    fresh = Registry(tmp_path / "rebuilt.db")
+    assert archival.import_manifest(settings, fresh, manifest) == "m1"
+    assert fresh.get("m1")["status"] == BackupStatus.LOCAL_VERIFIED.value  # type: ignore[index]
+    (paths(settings).archive_dir("m1") / archive.chunk_name("m1", 0)).write_bytes(b"x")
+    with pytest.raises(archival.ArchivalError, match="corrupt"):
+        archival.import_manifest(settings, Registry(tmp_path / "other.db"), manifest)

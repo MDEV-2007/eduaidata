@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 
-from arq import cron
+from arq import Retry, cron
 from arq.connections import RedisSettings
 from arq.worker import func
 from prometheus_client import start_http_server
@@ -20,6 +20,7 @@ from sqlalchemy import or_, select
 from eduintel import models as _models  # noqa: F401  (register all tables)
 from eduintel.core.config import get_settings
 from eduintel.core.db import Database
+from eduintel.core.locks import backup_running
 from eduintel.core.logging import configure_logging
 from eduintel.core.observability import IMPORT_DURATION, TRAINING_RUNS, init_sentry
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
@@ -32,6 +33,8 @@ from eduintel.modules.sync.runner import run_configured
 from eduintel.modules.warehouse.gold import get_async_client
 
 logger = logging.getLogger("eduintel.worker")
+TRAINING_DEFER_SECONDS = 600
+TRAINING_MAX_DEFERRALS = 36  # up to 6 hours of backups before a training job gives up
 _settings = get_settings()
 
 
@@ -68,6 +71,10 @@ async def process_import_task(ctx: dict[str, Any], job_id: str) -> None:
 
 async def train_model_task(ctx: dict[str, Any], model_version_id: str) -> None:
     deps: PipelineDeps = ctx["deps"]
+    async with ctx["db"].sessionmaker() as session:
+        if await backup_running(session):  # backup integrity first (extratask.md §17)
+            logger.info("training deferred: backup running", extra={"model": model_version_id})
+            raise Retry(defer=TRAINING_DEFER_SECONDS)
     await train_model(
         TrainingDeps(deps.settings, deps.sessionmaker, deps.store, deps.clickhouse),
         uuid.UUID(model_version_id),
@@ -141,7 +148,7 @@ async def sync_eduexport(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         func(process_import_task, name=PROCESS_IMPORT),
-        func(train_model_task, name=TRAIN_MODEL),
+        func(train_model_task, name=TRAIN_MODEL, max_tries=TRAINING_MAX_DEFERRALS),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_pending, minute=set(range(0, 60, 2)), run_at_startup=True),
@@ -159,5 +166,5 @@ class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(_settings.redis_url.get_secret_value())
     job_timeout = 3600
     max_tries = 3
-    max_jobs = 4
+    max_jobs = _settings.worker_max_jobs
     keep_result = 0  # allow re-enqueueing the same import id (sweep, retry)

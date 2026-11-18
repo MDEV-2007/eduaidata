@@ -197,6 +197,24 @@ def import_index(reg: Registry, index: dict[str, Any]) -> str:
     return str(manifest["backup_id"])
 
 
+def import_manifest(settings: Settings, reg: Registry, manifest: dict[str, Any]) -> str:
+    """Register a backup from its outer ``<id>.manifest.json`` (e.g. chunks copied back
+    from the external disk) and verify every chunk on disk before trusting it."""
+    if manifest.get("format") != "eduintel-backup/2":
+        raise ArchivalError("not an EduIntelligence backup manifest")
+    chunks = [Chunk(idx=c["idx"], size=c["size"], sha256=c["sha256"]) for c in manifest["chunks"]]
+    if len(chunks) != manifest["chunk_count"]:
+        raise ArchivalError("manifest chunk count does not match its chunk list")
+    backup_id = str(manifest["backup_id"])
+    directory = paths(settings).archive_dir(backup_id)
+    bad = archive.verify_chunks(directory, backup_id, chunks)
+    if bad:
+        raise ArchivalError(f"chunks missing or corrupt in {directory}: {[i + 1 for i in bad]}")
+    reg.import_backup(manifest, chunks, BackupStatus.LOCAL_VERIFIED.value)
+    reg.update(backup_id, local_present=1)
+    return backup_id
+
+
 # --------------------------------------------------------------------------- retention
 
 

@@ -28,6 +28,8 @@ matching the live response, so a definition cannot silently drift from its calcu
 
 ## Metrics (v1)
 
+Full generated list: [METRIC_REGISTRY.md](METRIC_REGISTRY.md).
+
 attempts.total, assessments.count, subjects.covered, topics.analyzed, score.mean,
 score.stddev, score.ci95, score.median_approx, completion.rate, data.quality_score,
 trend.last_change, subject.improvement, topic.correct_rate, topic.strength,

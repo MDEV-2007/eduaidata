@@ -1,4 +1,6 @@
-# Disaster Recovery and Restore Procedures
+# Disaster Recovery
+
+Command-by-command steps: [RESTORE_PROCEDURES.md](RESTORE_PROCEDURES.md).
 
 Restores use only verified chunks, the outer manifest and the key. The registry is
 helpful but can be rebuilt from `<id>.manifest.json` files.

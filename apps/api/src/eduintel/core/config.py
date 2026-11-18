@@ -67,6 +67,7 @@ class Settings(BaseSettings):
     import_max_reject_ratio: float = Field(default=0.02, ge=0, le=1)
     gold_min_cell_size: int = Field(default=10, ge=2)
     ml_max_training_rows: int = Field(default=1_000_000, ge=1_000)
+    worker_max_jobs: int = Field(default=4, ge=1, le=32)  # concurrent worker jobs
 
     # --- Production hardening (Phase 8)
     data_encryption_key: SecretStr | None = Field(

@@ -396,3 +396,44 @@ def get(metric_id: str) -> Metric:
 
 def exists(metric_id: str) -> bool:
     return metric_id in _BY_ID
+
+
+def markdown() -> str:
+    """docs/METRIC_REGISTRY.md is generated from this registry (``eduintel metrics-doc``);
+    a test fails when the committed file drifts from the code."""
+    lines = [
+        "# Metric Registry",
+        "",
+        "Generated from `apps/api/src/eduintel/modules/semantic/registry.py` by",
+        "`eduintel metrics-doc`. Do not edit by hand.",
+        "Concepts: [SEMANTIC_LAYER.md](SEMANTIC_LAYER.md).",
+        "",
+        "| ID | v | Name | Kind | Counts | Formula | Source | Min sample |",
+        "|----|---|------|------|--------|---------|--------|------------|",
+    ]
+    for m in METRICS:
+        lines.append(
+            f"| `{m.id}` | {m.version} | {m.name} | {m.kind.value} | {m.counts.value} | "
+            f"{m.formula} | {', '.join(m.sources)} | {m.min_sample or '-'} |"
+        )
+    for m in METRICS:
+        lines += [
+            "",
+            f"## `{m.id}` — {m.name} (v{m.version})",
+            "",
+            m.definition,
+            "",
+            f"- Formula: {m.formula} ({m.unit})",
+            f"- Kind: {m.kind.value}; counts: {m.counts.value}",
+            f"- Sources: {', '.join(m.sources)}; computed by view `{m.view}` field `{m.field}`",
+            f"- Aggregation: {m.aggregation}",
+            f"- Dimensions: {', '.join(m.dimensions) or '-'}",
+            f"- Time window: {m.time_window}",
+            f"- Population: {m.population}",
+            f"- Filters: {', '.join(m.filters)}",
+            f"- Excluded: {', '.join(m.excluded)}",
+            f"- Privacy: {m.privacy.value}",
+            f"- Minimum sample: {m.min_sample or '-'}",
+            f"- Validation: {', '.join(m.validation)}",
+        ]
+    return "\n".join(lines) + "\n"

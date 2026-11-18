@@ -20,7 +20,8 @@ Protocol and fields: [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTR
      detectors, quality rules, bronze → silver → gold);
    - store `pending_job_id` + `pending_cursor`, process the job, and only on
      `completed` / `partially_completed` move `cursor` forward.
-4. The data source's `last_successful_sync_at` / `last_failed_sync_at` and an audit entry
+4. `deletions` are pulled and the listed learners erased from bronze and silver.
+5. The data source's `last_successful_sync_at` / `last_failed_sync_at` and an audit entry
    (`sync.completed` / `sync.failed`, counts only) are written.
 
 ## Guarantees
@@ -32,7 +33,7 @@ Protocol and fields: [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTR
 | Import job failed (contract, quality) | cursor unchanged, error recorded; fix and rerun |
 | Same batch fetched twice | identical checksum → existing job reused; natural-key upserts in silver |
 | Records changed after export | not detected by the cursor (no `updated_at` in IlmIldizi, gap G2); 30-day re-read window is **not implemented yet** |
-| Deletions | tombstone feed is part of the eduexport proposal (gap G5); **not implemented yet** |
+| Deletions | `deletions` feed is pulled after the record datasets; each pseudonym is erased from bronze and silver (`warehouse/erasure.py`), audited as `learners.erased`; gold is rebuilt without them on the next build |
 
 A new gold version is built after imports and stays invisible to analytics until it is
 approved in Datasets, exactly as for uploads.

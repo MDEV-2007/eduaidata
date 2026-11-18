@@ -79,8 +79,25 @@ class Runner:
                 result["chunks"] = archived["chunks"]
             return result
 
+    async def _model_release_due(self) -> bool:
+        try:
+            deployed = await service.latest_model_deployment(self.settings)
+        except Exception:
+            logger.exception("could not read model deployments")
+            return False
+        if deployed is None:
+            return False
+        verified = [
+            _parse(b["created_at"])
+            for b in self.reg.recent(limit=50)
+            if b["status"] in service.VERIFIED
+        ]
+        return not verified or max(verified) < deployed
+
     async def tick(self) -> None:
         kind = due_kind(self.reg, datetime.now(UTC))
+        if kind is None and await self._model_release_due():
+            kind = "model-release"
         if kind:
             try:
                 result = await self.backup_and_archive(kind)

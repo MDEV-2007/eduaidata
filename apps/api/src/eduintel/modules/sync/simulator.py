@@ -58,6 +58,7 @@ class EduExportSimulator:
             for kind, items in labels.items()
             for item in items
         ]
+        self.data["deletions"] = []
         self.requests = 0
         self.fail_next = 0
 

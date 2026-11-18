@@ -30,6 +30,7 @@ from eduintel.modules.ingestion.pipeline import PipelineDeps, process_import
 from eduintel.modules.ingestion.service import UploadManifest, intake
 from eduintel.modules.sync.client import EduExportClient, EduExportError
 from eduintel.modules.sync.models import SyncState
+from eduintel.modules.warehouse.erasure import erase_learners
 
 logger = logging.getLogger(__name__)
 SYSTEM = AuditContext(ActorType.SYSTEM, None, None, None)
@@ -217,6 +218,52 @@ async def _sync_records(
     return result
 
 
+async def _sync_deletions(
+    deps: PipelineDeps, client: EduExportClient, source: DataSource, page_size: int
+) -> DatasetResult:
+    """Erase learners the source reports as deleted; the cursor advances per erased page."""
+    result = DatasetResult("deletions")
+    async with deps.sessionmaker() as session:
+        state = await _state(session, source.id, "deletions")
+        state_id, cursor = state.id, state.cursor
+        await session.commit()
+    while True:
+        page = await client.page("deletions", cursor=cursor, limit=page_size)
+        _check_synthetic(page.is_synthetic, source)
+        pseudonyms = [str(r["learner_pseudonym"]) for r in page.records]
+        erased = await erase_learners(
+            deps.clickhouse,
+            organization_id=source.organization_id,
+            source_id=source.id,
+            pseudonyms=pseudonyms,
+        )
+        async with deps.sessionmaker() as session:
+            current = await session.get(SyncState, state_id)
+            if current is None:
+                raise SyncError("sync state disappeared")
+            state = current
+            if page.records:
+                cursor = page.next_cursor
+                state.cursor = cursor
+                state.records_synced += erased
+            state.last_run_at = state.last_success_at = datetime.now(UTC)
+            if erased:
+                record(
+                    session,
+                    SYSTEM,
+                    action="learners.erased",
+                    organization_id=source.organization_id,
+                    resource_type="data_source",
+                    resource_id=source.id,
+                    metadata={"count": erased, "synthetic": source.is_synthetic},
+                )
+            await session.commit()
+        result.records += erased
+        result.batches += 1 if page.records else 0
+        if not page.has_more:
+            return result
+
+
 async def sync_source(
     deps: PipelineDeps,
     client: EduExportClient,
@@ -253,6 +300,7 @@ async def sync_source(
             )
             results.append(outcome)
             failed = failed or outcome.error is not None
+        results.append(await _sync_deletions(deps, client, source, page_size))
     except (EduExportError, SyncError) as exc:
         failed = True
         results.append(DatasetResult("source", error=str(exc)[:500]))

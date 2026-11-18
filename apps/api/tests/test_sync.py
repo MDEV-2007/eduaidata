@@ -133,3 +133,58 @@ def test_signature_matches_shared_vector() -> None:
     assert query == "cursor=WzAsIDBd&limit=5"
     got = signature(b"k" * 32, "GET", "/api/eduexport/v1/labels", query, "1700000000")
     assert got == "0fbed5d11dcfd0ce31ef9efd10c932f254aa20f83247e13543be367a26d68837"
+
+
+async def _silver_rows(deps: PipelineDeps, source: uuid.UUID, pseudonym: str) -> int:
+    total = 0
+    for table in ("assessment_attempts", "question_responses"):
+        result = await deps.clickhouse.query(
+            f"SELECT count() FROM ei_silver.{table} FINAL "  # noqa: S608 fixed names
+            "WHERE source_id = {s:UUID} AND learner_pseudonym = {p:String}",
+            parameters={"s": source, "p": pseudonym},
+        )
+        total += int(result.result_rows[0][0])
+    return total
+
+
+async def test_deletions_feed_erases_learner_rows(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    sim = EduExportSimulator(tmp_path, key_id=KEY, secret=SECRET, learners=40, months=1)
+    client = _client(sim)
+    await sync_source(deps, client, platform.source)
+    victim = sim.data["assessment_attempts"][0]["learner_pseudonym"]
+    other = next(
+        r["learner_pseudonym"]
+        for r in sim.data["assessment_attempts"]
+        if r["learner_pseudonym"] != victim
+    )
+    assert await _silver_rows(deps, platform.source, victim) > 0
+
+    sim.data["deletions"].append({"learner_pseudonym": victim, "deleted_at": "2026-11-18"})
+    results = _by(await sync_source(deps, client, platform.source))
+    assert results["deletions"].records == 1
+    assert await _silver_rows(deps, platform.source, victim) == 0
+    assert await _silver_rows(deps, platform.source, other) > 0  # nobody else touched
+    again = _by(await sync_source(deps, client, platform.source))
+    assert again["deletions"].records == 0  # cursor advanced
+
+
+async def test_client_rejects_oversized_pages(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        rows = [{"kind": "subject", "key": str(i), "label": "x"} for i in range(10)]
+        return httpx.Response(
+            200,
+            json={
+                "contract": "labels",
+                "contract_version": "1.0.0",
+                "is_synthetic": True,
+                "records": rows,
+                "has_more": False,
+            },
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = EduExportClient("http://x.invalid", KEY, SECRET, http=http, allow_insecure=True)
+    with pytest.raises(EduExportError, match="more records"):
+        await client.page("labels", limit=5)

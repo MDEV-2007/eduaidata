@@ -21,10 +21,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
 from eduintel.backup import archive, sources
 from eduintel.backup.crypto import Keyring
 from eduintel.backup.registry import BackupStatus, Registry
 from eduintel.backup.storage import directory_size, ensure_space, required_free_bytes
+from eduintel.core import locks
 from eduintel.core.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -68,6 +72,23 @@ def keyring(settings: Settings) -> Keyring:
 
 
 async def run_backup(settings: Settings, kind: str) -> dict[str, Any]:
+    """Run one backup while holding the cross-process backup lock (ML training defers)."""
+    async with locks.backup_lock(settings.database_url.get_secret_value()):
+        return await _run_backup(settings, kind)
+
+
+async def latest_model_deployment(settings: Settings) -> datetime | None:
+    """When an approved model was last deployed (§14.1: back up every model release)."""
+    engine = create_async_engine(settings.database_url.get_secret_value(), pool_size=1)
+    try:
+        async with engine.connect() as conn:
+            value = await conn.scalar(text("SELECT max(deployed_at) FROM ml_model_versions"))
+    finally:
+        await engine.dispose()
+    return value if isinstance(value, datetime) else None
+
+
+async def _run_backup(settings: Settings, kind: str) -> dict[str, Any]:
     p = paths(settings)
     reg = Registry(p.registry)
     ring = keyring(settings)

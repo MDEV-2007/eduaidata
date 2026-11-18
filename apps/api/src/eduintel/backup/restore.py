@@ -1,4 +1,4 @@
-"""Restore from verified chunks (docs/DISASTER_RECOVERY.md).
+"""Restore from verified chunks (docs/RESTORE_PROCEDURES.md).
 
 ``scratch`` restores beside live data (PostgreSQL ``restore_check``, ClickHouse
 ``restore_ei_*``), compares row counts with those recorded at backup time, and drops

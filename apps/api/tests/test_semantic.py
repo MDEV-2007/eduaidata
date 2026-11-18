@@ -71,3 +71,8 @@ async def test_bindings_match_views(platform: Platform, deps: PipelineDeps, tmp_
     listed = (await platform.admin.get("/api/v1/semantic/metrics")).json()
     assert {m["id"] for m in listed} == {m.id for m in registry.METRICS}
     assert (await platform.admin.get("/api/v1/semantic/metrics/nope")).status_code == 404
+
+
+def test_metric_registry_doc_is_current() -> None:
+    doc = Path(__file__).resolve().parents[3] / "docs" / "METRIC_REGISTRY.md"
+    assert doc.read_text("utf-8") == registry.markdown(), "run: eduintel metrics-doc"
