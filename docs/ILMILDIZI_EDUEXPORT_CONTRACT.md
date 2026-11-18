@@ -1,6 +1,6 @@
-# IlmIldizi `eduexport` — Data Contract (DRAFT v1)
+# IlmIldizi `eduexport` — Data Contract (DRAFT v1.1.0)
 
-Status: **draft v1.0.0. Implemented in IlmIldizi on branch `feat/eduexport`** (authorized
+Status: **draft v1.1.0** (1.1.0: `response_time_ms` may be null). Implemented in IlmIldizi on branch `feat/eduexport`** (authorized
 by the owner on 2026-11-18; not merged, not deployed, disabled until configured).
 Tested only with synthetic fixtures; an IlmIldizi-generated sample passes the draft
 contracts in `data/contracts/ilmildizi/` (`tests/test_ilmildizi_contract.py`). No
@@ -98,7 +98,7 @@ teacher / test accounts (**unknown**: needs a reliable role flag from the owner)
 | topic_key | Question.topic_id | `"topic:" + id`, nullable | P0 |
 | learner_pseudonym | via attempt | HMAC at source | P3 |
 | is_correct | AttemptAnswer.is_correct | `null` for AI-graded types (open_written, writing_task) | P1 |
-| response_time_ms | time_spent_sec | × 1000; **gap G1** when null | P1 |
+| response_time_ms | time_spent_sec | × 1000; `null` when not measured (G1) | P1 |
 | response_date | answered_at, else attempt completed_at | date | P1 |
 
 Never exported: `text_answer`, `open_answers`, `matching_data`, `ai_grading_note`,
@@ -120,7 +120,7 @@ deletion and by any `Profile` delete; deleted (inactive) accounts are no longer 
 
 | # | Gap | Proposal |
 |---|-----|----------|
-| G1 | `time_spent_sec` nullable; canonical `response_time_ms` is required | **open**: v1 exports `0`; decide between a `time_known` flag (v1.1) or an optional canonical field |
+| G1 | `time_spent_sec` nullable; canonical `response_time_ms` was required | **done (v1.1.0)**: canonical field optional, ClickHouse column Nullable (migration 0005), IlmIldizi exports `null`; medians use measured times only |
 | G2 | no `updated_at` on Attempt / AttemptAnswer | 30-day re-read window now; add `updated_at` later |
 | G3 | no grade level | `0` = unknown; analytics treat grade 0 as "not recorded" |
 | G4 | Question / TestSet not versioned | export `question_key` only; edits to a question change its statistics silently — document, consider versioning in IlmIldizi |

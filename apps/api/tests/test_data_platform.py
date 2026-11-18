@@ -135,13 +135,14 @@ async def _upload(
     *,
     record_count: int | None = None,
     sha256: str | None = None,
+    contract_version: str = "1.0.0",
 ) -> Any:
     count = record_count if record_count is not None else payload.count(b"\n")
     return await client.post(
         f"/api/v1/sources/{source}/imports",
         data={
             "dataset": dataset,
-            "contract_version": "1.0.0",
+            "contract_version": contract_version,
             "record_count": str(count),
             "sha256": sha256 or hashlib.sha256(payload).hexdigest(),
             "is_synthetic": "true",

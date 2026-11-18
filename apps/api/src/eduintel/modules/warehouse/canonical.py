@@ -102,7 +102,7 @@ DATASETS: dict[CanonicalDataset, DatasetSpec] = {
             Column("topic_id", K.UUID, required=False),
             Column("learner_pseudonym", K.STRING, required=False, pattern=PSEUDONYM_PATTERN),
             Column("is_correct", K.BOOLEAN, required=False),
-            Column("response_time_ms", K.INTEGER, minimum=0, maximum=21_600_000),
+            Column("response_time_ms", K.INTEGER, required=False, minimum=0, maximum=21_600_000),
             Column("response_date", K.DATE),
         ),
         natural_key=("attempt_id", "question_id"),

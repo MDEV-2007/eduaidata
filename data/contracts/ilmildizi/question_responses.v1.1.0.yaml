@@ -1,6 +1,6 @@
-# IlmIldizi eduexport v1.0.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
+# IlmIldizi eduexport v1.1.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
 contract: question_responses
-version: 1.0.0
+version: 1.1.0
 legal_basis: pending
 delivery:
   format: jsonl
@@ -13,6 +13,6 @@ fields:
   - {name: topic_key, type: string, required: false, class: P0, destination: topic_id, transform: uuid5}
   - {name: learner_pseudonym, type: string, required: false, class: P3, destination: learner_pseudonym}
   - {name: is_correct, type: boolean, required: false, class: P1, destination: is_correct}
-  - {name: response_time_ms, type: integer, class: P1, destination: response_time_ms}
+  - {name: response_time_ms, type: integer, required: false, class: P1, destination: response_time_ms}  # null = not measured (G1)
   - {name: response_date, type: date, class: P1, destination: response_date}
 retention: silver_24m

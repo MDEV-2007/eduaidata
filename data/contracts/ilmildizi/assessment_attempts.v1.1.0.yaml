@@ -1,7 +1,7 @@
-# IlmIldizi eduexport v1.0.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
+# IlmIldizi eduexport v1.1.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
 # legal_basis stays "pending" until the legal gate: a real source cannot activate it.
 contract: assessment_attempts
-version: 1.0.0
+version: 1.1.0
 legal_basis: pending
 delivery:
   format: jsonl
