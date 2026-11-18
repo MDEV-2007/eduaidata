@@ -39,6 +39,7 @@ from eduintel.modules.ingestion.queue import ArqJobQueue
 from eduintel.modules.ingestion.router import router as ingestion_router
 from eduintel.modules.ingestion.storage import build_object_store
 from eduintel.modules.ml.router import router as ml_router
+from eduintel.modules.operations.router import router as operations_router
 from eduintel.modules.organizations.router import router as organizations_router
 from eduintel.modules.research.router import router as research_router
 from eduintel.modules.semantic.router import router as semantic_router
@@ -195,6 +196,7 @@ def _register_routes(app: FastAPI) -> None:
     api.include_router(api_keys_router)
     api.include_router(semantic_router)
     api.include_router(assistant_router)
+    api.include_router(operations_router)
     app.include_router(api)
     app.include_router(public_router)
 

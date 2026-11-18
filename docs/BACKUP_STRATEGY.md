@@ -67,6 +67,16 @@ Local retention keeps `EI_BACKUP_LOCAL_KEEP` (default 2) newest local copies. An
 local copy is deleted **only** if it is archived remotely or has another verified copy.
 The last verified backup is never deleted.
 
+## External disk
+
+Set `EI_EXTERNAL_BACKUP_HOST_DIR` (e.g. `E:/`) and create an empty file
+`.eduintel-external` at the disk root. Without the marker nothing is written (an
+unplugged disk must not silently fall back to the internal SSD). Each tick copies every
+verified local backup not yet on the disk, verifies every chunk, and records the copy.
+External retention (`EI_EXTERNAL_KEEP`, default 8) is independent of Telegram retention
+and never removes a backup that exists nowhere else. Status: `/status` in the bot and
+Administration → Backups & Storage.
+
 ## Commands
 
 ```bash

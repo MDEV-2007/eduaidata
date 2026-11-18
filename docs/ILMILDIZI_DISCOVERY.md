@@ -1,7 +1,8 @@
 # IlmIldizi Integration — Discovery
 
-Status: Not started. **The IlmIldizi codebase and database have not been inspected.**
-No IlmIldizi field, table or model name in any EduIntelligence document is assumed.
+Status: models read (read-only, source code only) on 2026-11-18; the resulting draft
+contract is [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTRACT.md). The
+IlmIldizi database has **not** been accessed and no IlmIldizi file has been changed.
 
 ## 1. Preconditions
 

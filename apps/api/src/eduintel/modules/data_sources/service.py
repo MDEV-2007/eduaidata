@@ -275,6 +275,18 @@ async def set_labels(
     source = await get_source(session, principal, source_id)
     if not principal.has(Permission.SOURCE_MANAGE, source.organization_id):
         raise PermissionDeniedError("Missing permission: source:manage")
+    return await upsert_labels(session, ctx, source=source, kind=kind, items=items)
+
+
+async def upsert_labels(
+    session: AsyncSession,
+    ctx: AuditContext,
+    *,
+    source: DataSource,
+    kind: LabelKind,
+    items: list[tuple[str, str]],
+) -> int:
+    """Shared by the labels API and the pull sync engine (already authorized source)."""
     if len(items) > MAX_LABELS:
         raise AppError(f"At most {MAX_LABELS} labels per request", code="too_many_labels")
     for _, label in items:

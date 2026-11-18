@@ -28,6 +28,7 @@ from eduintel.modules.ingestion.queue import PROCESS_IMPORT, TRAIN_MODEL, ArqJob
 from eduintel.modules.ingestion.storage import build_object_store
 from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.ml.service import TrainingDeps, train_model
+from eduintel.modules.sync.runner import run_configured
 from eduintel.modules.warehouse.gold import get_async_client
 
 logger = logging.getLogger("eduintel.worker")
@@ -126,6 +127,17 @@ async def mark_expired_files(ctx: dict[str, Any]) -> None:
         logger.info("expired uploads removed", extra={"count": len(jobs)})
 
 
+async def sync_eduexport(ctx: dict[str, Any]) -> None:
+    """Pull the configured eduexport source (no-op unless EI_EDUEXPORT_* is set)."""
+    if not _settings.eduexport_enabled:
+        return
+    try:
+        results = await run_configured(ctx["deps"])
+        logger.info("eduexport sync finished", extra={"results": results})
+    except Exception:
+        logger.exception("eduexport sync failed")
+
+
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         func(process_import_task, name=PROCESS_IMPORT),
@@ -134,6 +146,13 @@ class WorkerSettings:
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_pending, minute=set(range(0, 60, 2)), run_at_startup=True),
         cron(mark_expired_files, hour={3}, minute={15}),
+        cron(
+            sync_eduexport,
+            hour=set(range(0, 24, _settings.eduexport_interval_hours)),
+            minute={30},
+            unique=True,
+            timeout=6 * 3600,
+        ),
     ]
     on_startup = startup
     on_shutdown = shutdown

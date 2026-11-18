@@ -1,0 +1,127 @@
+"""Pull sync engine against the synthetic eduexport simulator."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import select
+
+from eduintel.modules.ingestion.models import ImportJob
+from eduintel.modules.ingestion.pipeline import PipelineDeps
+from eduintel.modules.sync.client import EduExportClient, EduExportError, signature
+from eduintel.modules.sync.engine import SyncError, sync_source
+from eduintel.modules.sync.models import SyncState
+from eduintel.modules.sync.simulator import EduExportSimulator
+
+from .test_data_platform import (  # noqa: F401  (fixtures)
+    Platform,
+    _source,
+    ch,
+    deps,
+    platform,
+)
+
+KEY, SECRET = "k-test", "s3cret-for-tests"
+
+
+def _client(sim: EduExportSimulator, secret: str = SECRET) -> EduExportClient:
+    http = httpx.AsyncClient(transport=httpx.MockTransport(sim.handler))
+    return EduExportClient("http://sim.invalid", KEY, secret, http=http, allow_insecure=True)
+
+
+def _by(results: list[Any]) -> dict[str, Any]:
+    return {r.dataset: r for r in results}
+
+
+async def _states(deps: PipelineDeps, source: uuid.UUID) -> dict[str, SyncState]:
+    async with deps.sessionmaker() as session:
+        rows = await session.scalars(select(SyncState).where(SyncState.source_id == source))
+        return {s.dataset: s for s in rows}
+
+
+def test_https_required_and_signature_is_deterministic() -> None:
+    with pytest.raises(EduExportError):
+        EduExportClient("http://ilmildizi.example", KEY, SECRET)
+    a = signature(b"k", "GET", "/p", "limit=5", "1")
+    assert a == signature(b"k", "GET", "/p", "limit=5", "1")
+    assert a != signature(b"k", "GET", "/p", "limit=6", "1")
+
+
+async def test_full_then_incremental_sync(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    sim = EduExportSimulator(tmp_path, key_id=KEY, secret=SECRET, learners=150, months=2)
+    attempts = len(sim.data["assessment_attempts"])
+    responses = len(sim.data["question_responses"])
+    client = _client(sim)
+    results = _by(
+        await sync_source(deps, client, platform.source, page_size=400, batch_records=2000)
+    )
+    assert all(r.error is None for r in results.values()), results
+    assert results["assessment_attempts"].records == attempts
+    assert results["question_responses"].records == responses
+    assert results["question_responses"].batches > 1  # batching exercised
+    states = await _states(deps, platform.source)
+    assert states["assessment_attempts"].records_synced == attempts
+    assert states["assessment_attempts"].pending_job_id is None
+
+    # Nothing new: no batches, no jobs.
+    again = _by(await sync_source(deps, client, platform.source, page_size=400))
+    assert again["assessment_attempts"].batches == 0
+
+    # New records at the source: only they are pulled.
+    extra = [
+        {**r, "attempt_key": r["attempt_key"] + "-new"} for r in sim.data["assessment_attempts"][:7]
+    ]
+    sim.append("assessment_attempts", extra)
+    third = _by(await sync_source(deps, client, platform.source, page_size=400))
+    assert third["assessment_attempts"].records == 7
+
+    labels = await platform.admin.get(
+        "/api/v1/analytics/filters",
+        params={"organization_id": str(platform.org), "synthetic": "true"},
+    )
+    assert labels.status_code == 200
+
+
+async def test_failure_keeps_cursor_and_next_run_resumes(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    sim = EduExportSimulator(tmp_path, key_id=KEY, secret=SECRET, learners=60, months=1)
+    client = _client(sim)
+    first = await sync_source(deps, client, platform.source, page_size=50, max_batches=1)
+    assert all(r.error is None for r in first)
+    states = await _states(deps, platform.source)
+    cursor = states["assessment_attempts"].cursor
+    assert cursor is not None
+
+    sim.fail_next = 1  # source outage on the next request
+    failed = await sync_source(deps, client, platform.source, page_size=50)
+    assert any(r.error for r in failed)
+    assert (await _states(deps, platform.source))["assessment_attempts"].cursor == cursor
+
+    done = _by(await sync_source(deps, client, platform.source, page_size=50))
+    assert all(r.error is None for r in done.values())
+    final = await _states(deps, platform.source)
+    assert final["assessment_attempts"].records_synced == len(sim.data["assessment_attempts"])
+    async with deps.sessionmaker() as session:
+        jobs = (
+            await session.scalars(select(ImportJob).where(ImportJob.source_id == platform.source))
+        ).all()
+    assert all(j.status in ("completed", "partially_completed") for j in jobs)
+
+
+async def test_bad_signature_and_real_data_guard(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    sim = EduExportSimulator(tmp_path, key_id=KEY, secret=SECRET, learners=20, months=1)
+    results = await sync_source(deps, _client(sim, secret="wrong"), platform.source)
+    assert any(r.error and "401" in r.error for r in results)
+
+    real = uuid.UUID(await _source(platform.admin, platform.org, source_type="platform"))
+    with pytest.raises(SyncError, match="real learner data"):
+        await sync_source(deps, _client(sim), real)

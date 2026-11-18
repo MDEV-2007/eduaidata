@@ -209,6 +209,13 @@ class Registry:
                 (backup_id, destination, location, now()),
             )
 
+    def remove_copy(self, backup_id: str, destination: str) -> None:
+        with self._connect() as db:
+            db.execute(
+                "DELETE FROM copies WHERE backup_id = ? AND destination = ?",
+                (backup_id, destination),
+            )
+
     def get(self, backup_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
             row = db.execute("SELECT * FROM backups WHERE id = ?", (backup_id,)).fetchone()

@@ -85,6 +85,30 @@ class Settings(BaseSettings):
     backup_min_free_gib: float = Field(default=2.0, gt=0)
     disk_warning_gib: float = Field(default=20.0, gt=0)
     disk_critical_gib: float = Field(default=5.0, gt=0)
+    backup_status_file: str = "/backup-status/status.json"  # API side, read-only mount
+    external_backup_dir: str | None = None  # mount point of the external disk (/external)
+    external_keep: int = Field(default=8, ge=1)
+
+    # --- Pull sync from an eduexport source (docs/SYNC_ENGINE.md). Disabled when unset.
+    eduexport_url: str | None = None
+    eduexport_key_id: str | None = None
+    eduexport_secret: SecretStr | None = None
+    eduexport_source_id: str | None = None  # EduIntelligence data source the data lands in
+    eduexport_page_size: int = Field(default=5000, ge=1, le=5000)
+    eduexport_batch_records: int = Field(default=50_000, ge=100)
+    eduexport_interval_hours: int = Field(default=6, ge=1, le=168)
+    # Real (non-synthetic) learner data may only be pulled after explicit approval
+    # (legal gate, docs/DATA_GOVERNANCE.md §7). Never default this to true.
+    eduexport_real_data_approved: bool = False
+
+    @property
+    def eduexport_enabled(self) -> bool:
+        return bool(
+            self.eduexport_url
+            and self.eduexport_key_id
+            and self.eduexport_secret
+            and self.eduexport_source_id
+        )
 
     # --- Telegram off-site archival (docs/TELEGRAM_ARCHIVAL.md). Bot API only.
     telegram_bot_token: SecretStr | None = Field(

@@ -19,7 +19,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from eduintel.backup import archival, service
+from eduintel.backup import archival, external, service, status
 from eduintel.backup.bot import Bot, Notifier
 from eduintel.backup.registry import Registry
 from eduintel.backup.storage import DiskLevel, InsufficientSpaceError
@@ -60,10 +60,18 @@ class Runner:
         self.reg = service.registry(settings)
         self.lock = asyncio.Lock()
         self.notifier = Notifier(settings, client)
+        self.last_run: dict[str, Any] | None = None
 
     async def backup_and_archive(self, kind: str) -> dict[str, Any]:
         async with self.lock:
             result = await service.run_backup(self.settings, kind)
+            self.last_run = {
+                "backup_id": result["backup_id"],
+                "kind": kind,
+                "seconds": result["seconds"],
+                "ratio": result["ratio"],
+                "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
             if self.client is not None:
                 archived = await archival.archive_backup(
                     self.settings, self.client, self.reg, result["backup_id"]
@@ -101,7 +109,32 @@ class Runner:
                 await self.notifier.send(
                     f"Archive incomplete, will retry: {exc}"[:500], key="incomplete"
                 )
+        await self._external()
         await self._health()
+        try:
+            await asyncio.to_thread(status.write, self.settings, self.reg, self.last_run)
+        except Exception:
+            logger.exception("status snapshot failed")
+
+    async def _external(self) -> None:
+        if not self.settings.external_backup_dir:
+            return
+        if not external.available(self.settings):
+            await self.notifier.send(
+                "External backup disk is not connected; no physical off-site copy is being made.",
+                key="external",
+                every=24 * 3600,
+            )
+            return
+        try:
+            async with self.lock:
+                copied = await asyncio.to_thread(external.copy_missing, self.settings, self.reg)
+            for item in copied:
+                if "backup_id" in item:
+                    await self.notifier.send(f"External copy verified: {item['backup_id']}.")
+        except Exception as exc:
+            logger.exception("external copy failed")
+            await self.notifier.send(f"External copy FAILED: {exc}"[:500], key="external-fail")
 
     async def _health(self) -> None:
         report = service.storage_report(self.settings)

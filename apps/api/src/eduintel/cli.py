@@ -11,6 +11,7 @@ import os
 import sys
 import tarfile
 import tempfile
+import uuid
 from pathlib import Path
 
 from sqlalchemy import select
@@ -160,6 +161,58 @@ async def _telegram_command(settings: Settings, args: argparse.Namespace) -> int
         await client.aclose()
 
 
+_DEMO_SECRET = "simulator-only-not-a-credential"  # noqa: S105  (in-process simulator)
+
+
+async def _sync_command(args: argparse.Namespace) -> int:
+    """``sync run`` pulls the configured source; ``sync demo`` pulls a synthetic source
+    from the built-in eduexport simulator (no network, synthetic data only)."""
+    import httpx  # noqa: PLC0415
+
+    from eduintel.modules.ingestion.pipeline import PipelineDeps  # noqa: PLC0415
+    from eduintel.modules.sync.client import EduExportClient  # noqa: PLC0415
+    from eduintel.modules.sync.engine import sync_source  # noqa: PLC0415
+    from eduintel.modules.sync.runner import run_configured  # noqa: PLC0415
+    from eduintel.modules.sync.simulator import EduExportSimulator  # noqa: PLC0415
+    from eduintel.modules.warehouse.gold import get_async_client  # noqa: PLC0415
+
+    settings = get_settings()
+    db = Database(settings.database_url.get_secret_value())
+    deps = PipelineDeps(
+        settings=settings,
+        sessionmaker=db.sessionmaker,
+        store=build_object_store(settings),
+        clickhouse=await get_async_client(settings),
+    )
+    try:
+        if args.sync_cmd == "run":
+            print(json.dumps(await run_configured(deps), indent=2, default=str))
+            return 0
+        with tempfile.TemporaryDirectory(prefix="ei-sim-") as tmp:
+            sim = EduExportSimulator(
+                Path(tmp),
+                key_id="demo",
+                secret=_DEMO_SECRET,
+                seed=args.seed,
+                learners=args.learners,
+                months=args.months,
+            )
+            http = httpx.AsyncClient(transport=httpx.MockTransport(sim.handler))
+            client = EduExportClient(
+                "http://simulator.invalid", "demo", _DEMO_SECRET, http=http, allow_insecure=True
+            )
+            results = await sync_source(deps, client, uuid.UUID(args.source))
+            await client.aclose()
+        summary = [
+            {"dataset": r.dataset, "batches": r.batches, "records": r.records, "error": r.error}
+            for r in results
+        ]
+        print(json.dumps(summary, indent=2))
+        return 0 if not any(r.error for r in results) else 1
+    finally:
+        await db.dispose()
+
+
 def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
     settings = get_settings()
     if args.backup_cmd == "keygen":
@@ -211,7 +264,7 @@ def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
     return 0
 
 
-def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911
+def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     parser = argparse.ArgumentParser(prog="eduintel")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("migrate-clickhouse", help="Apply pending ClickHouse migrations")
@@ -247,6 +300,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911
     imp.add_argument("path")
     bsub.add_parser("telegram-check", help="Check bot token and channel access")
     bsub.add_parser("scheduler", help="Run overdue backups forever (backup container)")
+    sync = sub.add_parser("sync", help="Pull sync: run (configured source) | demo (simulator)")
+    ssub = sync.add_subparsers(dest="sync_cmd", required=True)
+    ssub.add_parser("run")
+    demo = ssub.add_parser("demo", help="Pull a SYNTHETIC source from the built-in simulator")
+    demo.add_argument("--source", required=True, help="id of a synthetic data source")
+    demo.add_argument("--seed", type=int, default=7)
+    demo.add_argument("--learners", type=int, default=120)
+    demo.add_argument("--months", type=int, default=3)
     args = parser.parse_args(argv)
 
     if args.command == "generate-synthetic":  # needs no settings or database
@@ -258,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911
         configure_logging(get_settings().log_level)
     if args.command == "backup":
         return _backup_command(args)
+    if args.command == "sync":
+        return asyncio.run(_sync_command(args))
     if args.command == "migrate-clickhouse":
         return _migrate_clickhouse()
     if args.command == "encrypt-secrets":

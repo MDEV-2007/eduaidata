@@ -12,6 +12,7 @@ from eduintel.modules.ingestion.models import ImportJob
 from eduintel.modules.ml.models import ItemCalibration, ModelVersion
 from eduintel.modules.organizations.models import Organization
 from eduintel.modules.research.models import ExportRequest, ResearchAnalysis, ResearchProject
+from eduintel.modules.sync.models import SyncState
 
 __all__ = [
     "ApiKey",
@@ -30,6 +31,7 @@ __all__ = [
     "ResearchAnalysis",
     "ResearchProject",
     "RoleAssignment",
+    "SyncState",
     "User",
     "UserSession",
 ]

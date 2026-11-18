@@ -91,6 +91,9 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       objectstore: { condition: service_healthy }
+    volumes:
+      # Only the backup status snapshot (no archives, registry or keys), read-only.
+      - ${EI_BACKUP_HOST_DIR:-./var/backups}/status:/backup-status:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -117,9 +120,12 @@ services:
     environment:
       EI_BACKUP_ROOT: /backups
       EI_BACKUP_KEYRING: /keys
+      EI_EXTERNAL_BACKUP_DIR: ${EI_EXTERNAL_BACKUP_HOST_DIR:+/external}
     volumes:
       - ${EI_BACKUP_HOST_DIR:-./var/backups}:/backups
       - ${EI_KEYRING_HOST_DIR:-./var/keys}:/keys:ro
+      # External disk (e.g. E:/). Copies are made only if E:/.eduintel-external exists.
+      - ${EI_EXTERNAL_BACKUP_HOST_DIR:-./var/external}:/external
     depends_on:
       migrate: { condition: service_completed_successfully }
 

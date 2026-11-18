@@ -56,6 +56,7 @@ const NAV: { section: string | null; items: NavItem[] }[] = [
       { href: "/organizations", label: "Organizations", permission: "org:read" },
       { href: "/users", label: "Users & Roles", permission: "user:manage" },
       { href: "/audit", label: "Audit Logs", permission: "audit:read" },
+      { href: "/operations/storage", label: "Backups & Storage", permission: "audit:read" },
     ],
   },
 ];

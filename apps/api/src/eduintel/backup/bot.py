@@ -17,7 +17,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from eduintel.backup import archival, restore, service
+from eduintel.backup import archival, external, restore, service
 from eduintel.backup.registry import Registry
 from eduintel.backup.telegram import TelegramClient, TelegramError
 from eduintel.core.config import Settings
@@ -87,11 +87,25 @@ def status_text(settings: Settings, reg: Registry) -> str:
             f"Latest verified: {report['latest_verified'] or '-'}",
             f"Latest archived (Telegram): {report['latest_archived'] or '-'}",
             f"Pending upload: {', '.join(report['pending_upload']) or 'none'}",
+            f"External disk: {external_text(settings, reg)}",
             f"Failed: {len(report['failed'])}",
             f"Last restore drill: {report['restore_tested'] or 'never'}",
             f"Telegram retention: {len(plan.keep)} kept, {len(plan.expired)} beyond target",
         ]
     )
+
+
+def external_text(settings: Settings, reg: Registry) -> str:
+    if not settings.external_backup_dir:
+        return "not configured"
+    if not external.available(settings):
+        return "not connected"
+    copies = [
+        b
+        for b in reg.recent(limit=500)
+        if any(c["destination"] == "external" for c in reg.copies(b["id"]))
+    ]
+    return f"connected, {len(copies)} backups, latest {copies[0]['id'] if copies else '-'}"
 
 
 def history_text(reg: Registry, limit: int = 10) -> str:

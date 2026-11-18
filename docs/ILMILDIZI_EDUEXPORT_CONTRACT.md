@@ -1,0 +1,139 @@
+# IlmIldizi `eduexport` — Data Contract (DRAFT v1)
+
+Status: **draft, not approved, not implemented in IlmIldizi.** Written from a read-only
+reading of the IlmIldizi source (`backend/tests_app/models.py`, `learning/models.py`,
+`accounts/models.py`, 2026-11-18). No IlmIldizi file was changed, no database was
+accessed, no real data was read. Implementing `eduexport` inside IlmIldizi needs the
+owner's explicit authorization; connecting to production and importing real learner data
+each need a further explicit authorization and the legal gate
+([DATA_GOVERNANCE.md §7](DATA_GOVERNANCE.md)).
+
+Facts below are marked **verified** (seen in source code), **assumption** or **unknown**.
+
+## 1. Principles
+
+- Read-only: `eduexport` only runs SELECTs; it never writes to IlmIldizi tables.
+- Pull: EduIntelligence calls IlmIldizi on its schedule; IlmIldizi never pushes.
+- Minimum data: only the fields in §4; unknown fields are rejected by EduIntelligence.
+- Pseudonymised at the source: `learner_pseudonym = HMAC-SHA256(EDUEXPORT_SECRET,
+  "profile:" + Profile.pk)` (hex). The secret lives only in IlmIldizi; EduIntelligence
+  can never reverse it.
+- No direct identifiers, no free text, no question text, no answer keys.
+- Does not duplicate IlmIldizi dashboards: only row-level records that EduIntelligence
+  needs for psychometrics, longitudinal and topic analysis are exported.
+
+## 2. Source facts (verified in code)
+
+| Model | Relevant fields | Notes |
+|-------|-----------------|-------|
+| `tests_app.Attempt` | id, profile (FK), test (FK, nullable), started_at, completed_at, score (percent), correct_answers, wrong_answers, skipped_answers, is_completed, is_cheating_flagged, rasch_score | **no `updated_at`** |
+| `tests_app.AttemptAnswer` | attempt, question, is_correct, answered_at (nullable), time_spent_sec (nullable), selected_choice, text_answer, open_answers, ai_score | free-text fields present |
+| `tests_app.TestSet` | id, subject, title, category, is_random, is_live_mock, is_premium, created_at, updated_at | no versioning |
+| `tests_app.Question` | id, subject, topic, difficulty, category, question_type, points | **no timestamps, no versioning** |
+| `tests_app.Subject` | id, name, slug, exam_category | |
+| `learning.Topic` | id, title, subject, category | |
+| `accounts.Profile` | telegram_id, telegram_username, google_id, avatar_url, region (free text), school | direct identifiers: never exported |
+
+Deletions: `Attempt.profile` and `AttemptAnswer.attempt` are `on_delete=CASCADE` — deleting
+a profile removes its history in IlmIldizi without a trace (**verified**).
+
+## 3. Transport
+
+```
+GET /api/eduexport/v1/<dataset>?cursor=<opaque>&limit=<1..5000>
+Headers: X-EduExport-Key-Id, X-EduExport-Timestamp (unix s),
+         X-EduExport-Signature = hex(HMAC-SHA256(key, "GET\n<path>\n<query>\n<timestamp>"))
+```
+
+- HTTPS only; timestamps older than 300 s rejected; key per environment; IP allow-list.
+- Datasets: `assessment_attempts`, `question_responses`, `labels`, `deletions`.
+- Response:
+
+```json
+{
+  "contract": "assessment_attempts", "contract_version": "1.0.0",
+  "generated_at": "2026-11-18T02:00:00Z", "is_synthetic": false,
+  "records": [ ... ], "next_cursor": "opaque", "has_more": true
+}
+```
+
+- Cursor = `(completed_at, id)` of the last record, base64; records ordered by it. Only
+  completed attempts are exported, so a record's position never moves.
+- Late changes (AI grading of open answers, manual corrections) happen after completion
+  and there is no `updated_at` (**verified**). Mitigation: each run also re-reads the last
+  30 days (`?since=` window); EduIntelligence de-duplicates on the natural key
+  (ReplacingMergeTree). A real `updated_at` on Attempt would remove this cost (**proposal**).
+
+## 4. Field mapping
+
+### 4.1 `assessment_attempts` (one row per completed attempt)
+
+| Export field | Source | Transform | Class |
+|--------------|--------|-----------|-------|
+| attempt_key | Attempt.id | `"att:" + id` (EduIntelligence → uuid5) | P1 |
+| learner_pseudonym | Attempt.profile_id | HMAC-SHA256 at source | P3 |
+| assessment_key | Attempt.test_id | `"test:" + id`; attempts without a test are skipped | P1 |
+| subject_key | TestSet.subject_id | `"subj:" + id`; no subject → skipped | P0 |
+| grade_level | — | `0` = unknown (IlmIldizi stores no grade, **verified**) | P0 |
+| assessment_type | TestSet | `is_live_mock` or category in certificate/bba/cefr → `mock`; `is_random` → `practice`; category history → `practice` | P0 |
+| assessment_date | Attempt.completed_at | date in Asia/Tashkent | P1 |
+| question_count | correct + wrong + skipped | sum | P1 |
+| correct_count / incorrect_count / unanswered_count | correct_answers / wrong_answers / skipped_answers | none | P1 |
+| total_score | correct_answers | none | P1 |
+| normalized_score | Attempt.score | clipped to 0–100 | P1 |
+| completion_duration_s | completed_at − started_at | seconds, clipped to 0–21600 | P1 |
+| age_band | — | not exported (no birth date, **verified**) | — |
+| region_code | Profile.region | **not exported in v1** (free text, quasi-identifier); v2 may map to ISO 3166-2:UZ after owner approval | P3 |
+
+Excluded rows: `is_completed = false`, `is_cheating_flagged = true`, attempts of staff /
+teacher / test accounts (**unknown**: needs a reliable role flag from the owner).
+
+### 4.2 `question_responses` (one row per answered item of an exported attempt)
+
+| Export field | Source | Transform | Class |
+|--------------|--------|-----------|-------|
+| attempt_key | AttemptAnswer.attempt_id | `"att:" + id` | P1 |
+| question_key | AttemptAnswer.question_id | `"q:" + id` | P1 |
+| subject_key | Question.subject_id, else TestSet.subject_id | `"subj:" + id` | P0 |
+| topic_key | Question.topic_id | `"topic:" + id`, nullable | P0 |
+| learner_pseudonym | via attempt | HMAC at source | P3 |
+| is_correct | AttemptAnswer.is_correct | `null` for AI-graded types (open_written, writing_task) | P1 |
+| response_time_ms | time_spent_sec | × 1000; **gap G1** when null | P1 |
+| response_date | answered_at, else attempt completed_at | date | P1 |
+
+Never exported: `text_answer`, `open_answers`, `matching_data`, `ai_grading_note`,
+`open_grading`, `selected_choice` (v1; distractor analysis may justify it in v2).
+
+### 4.3 `labels`
+
+Subject.name, Topic.title, TestSet.title (`kind` subject / topic / assessment).
+Questions get a neutral label `"<subject> Q<id>"`, never their text. EduIntelligence's
+label API rejects anything resembling contact details.
+
+### 4.4 `deletions`
+
+Tombstones `{learner_pseudonym, deleted_at}` for deleted profiles, so EduIntelligence can
+erase the learner's rows. **IlmIldizi has no such feed today** (CASCADE delete, verified):
+needs a small `ExportTombstone` table written on profile deletion — part of the
+authorized `eduexport` work.
+
+## 5. Gaps and decisions for the owner
+
+| # | Gap | Proposal |
+|---|-----|----------|
+| G1 | `time_spent_sec` nullable; canonical `response_time_ms` is required | export `0` and flag `time_known=false` in contract v1.1, or make the canonical field optional |
+| G2 | no `updated_at` on Attempt / AttemptAnswer | 30-day re-read window now; add `updated_at` later |
+| G3 | no grade level | `0` = unknown; analytics treat grade 0 as "not recorded" |
+| G4 | Question / TestSet not versioned | export `question_key` only; edits to a question change its statistics silently — document, consider versioning in IlmIldizi |
+| G5 | profile deletion leaves no trace | tombstone table (§4.4) |
+| G6 | staff/test accounts mixed with learners | owner to confirm a role flag to exclude |
+| G7 | minors present? consent wording? | legal gate, before any real data |
+
+## 6. Implementation steps (each needs approval)
+
+1. Owner approves this contract (and the legal gate for real data).
+2. Authorized PR in the IlmIldizi repo: `eduexport` app (read-only views, HMAC auth,
+   pseudonymisation, tombstones) with tests on synthetic fixtures.
+3. EduIntelligence pull sync engine (already built against a synthetic `eduexport`
+   simulator, see docs/SYNC_ENGINE.md) pointed at IlmIldizi **staging**.
+4. Separate authorization before production and before importing real learner data.

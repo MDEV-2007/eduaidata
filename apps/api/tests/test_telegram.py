@@ -12,7 +12,7 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from eduintel.backup import archival, archive
+from eduintel.backup import archival, archive, external, status
 from eduintel.backup.bot import Bot, Notifier
 from eduintel.backup.registry import BackupStatus, Registry
 from eduintel.backup.service import paths
@@ -245,3 +245,58 @@ async def test_bot_commands_are_admin_only_and_restore_needs_confirmation(
     await asyncio.sleep(0)
     await asyncio.sleep(0)
     assert calls == ["manual"]
+
+
+# --------------------------------------------------------------------------- external disk
+
+
+def _with_external(settings: Settings, tmp_path: Path, marker: bool) -> Settings:
+    disk = tmp_path / "external-disk"
+    disk.mkdir(exist_ok=True)
+    if marker:
+        (disk / external.MARKER).write_text("")
+    return settings.model_copy(update={"external_backup_dir": str(disk), "external_keep": 1})
+
+
+def test_external_copy_needs_marker_and_verifies(settings: Settings, tmp_path: Path) -> None:
+    reg = _make_backup(settings, "e1")
+    unplugged = _with_external(settings, tmp_path, marker=False)
+    assert external.copy_missing(unplugged, reg) == []
+    with pytest.raises(external.ExternalUnavailableError):
+        external.copy_backup(unplugged, reg, "e1")
+
+    plugged = _with_external(settings, tmp_path, marker=True)
+    copied = external.copy_missing(plugged, reg)
+    assert copied[0]["backup_id"] == "e1"
+    target = Path(copied[0]["path"])
+    assert archive.verify_chunks(target, "e1", reg.chunks("e1")) == []
+    assert reg.copies("e1")[0]["destination"] == "external"
+    assert external.copy_missing(plugged, reg) == []  # already copied
+
+
+def test_external_retention_never_drops_the_only_copy(settings: Settings, tmp_path: Path) -> None:
+    plugged = _with_external(settings, tmp_path, marker=True)
+    reg = _make_backup(settings, "e2")
+    _make_backup(settings, "e3")
+    external.copy_backup(plugged, reg, "e2")
+    external.copy_backup(plugged, reg, "e3")
+    # e2 exists nowhere else: keep it although it is beyond external_keep=1.
+    reg.update("e2", local_present=0)
+    reg.update("e3", local_present=0)
+    assert external.apply_retention(plugged, reg) == []
+    # Once it is archived on Telegram, the external copy beyond the target may go.
+    reg.update("e2", status=BackupStatus.ARCHIVED.value)
+    assert external.apply_retention(plugged, reg) == ["e2"]  # e3 is newer (or same second, id)
+    assert not any(c["destination"] == "external" for c in reg.copies("e2"))
+    assert any(c["destination"] == "external" for c in reg.copies("e3"))
+
+
+def test_status_snapshot_has_no_secrets(settings: Settings) -> None:
+    reg = _make_backup(settings, "s1")
+    status.write(settings, reg, {"backup_id": "s1", "seconds": 1.0})
+    path = paths(settings).root / "status" / "status.json"
+    data = json.loads(path.read_text())
+    assert data["history"][0]["id"] == "s1"
+    assert data["telegram"]["enabled"] is True
+    assert data["external"]["configured"] is False
+    assert TOKEN not in path.read_text()
