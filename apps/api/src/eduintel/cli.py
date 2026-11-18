@@ -210,6 +210,7 @@ async def _sync_command(args: argparse.Namespace) -> int:
         print(json.dumps(summary, indent=2))
         return 0 if not any(r.error for r in results) else 1
     finally:
+        await deps.clickhouse.close()
         await db.dispose()
 
 
