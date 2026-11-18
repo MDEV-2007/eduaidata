@@ -110,4 +110,4 @@ their values.
 |--------|----------|---------|--------|
 | synthetic | assessment_attempts | 1.0.0 | `data/contracts/synthetic/` |
 | synthetic | question_responses | 1.0.0 | `data/contracts/synthetic/` |
-| IlmIldizi | assessment_attempts, question_responses, labels, deletions | 1.1.0 | **draft**, [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTRACT.md) |
+| IlmIldizi | assessment_attempts, question_responses, labels, deletions, invalidations | 1.2.0 | **draft**, [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTRACT.md) |

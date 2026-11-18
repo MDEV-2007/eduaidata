@@ -1,4 +1,4 @@
-# IlmIldizi `eduexport` — Data Contract (DRAFT v1.1.0)
+# IlmIldizi `eduexport` — Data Contract (DRAFT v1.2.0)
 
 Status: **draft v1.1.0** (1.1.0: `response_time_ms` may be null). Implemented in IlmIldizi on branch `feat/eduexport`** (authorized
 by the owner on 2026-11-18; not merged, not deployed, disabled until configured).
@@ -121,7 +121,7 @@ deletion and by any `Profile` delete; deleted (inactive) accounts are no longer 
 | # | Gap | Proposal |
 |---|-----|----------|
 | G1 | `time_spent_sec` nullable; canonical `response_time_ms` was required | **done (v1.1.0)**: canonical field optional, ClickHouse column Nullable (migration 0005), IlmIldizi exports `null`; medians use measured times only |
-| G2 | no `updated_at` on Attempt / AttemptAnswer | 30-day re-read window now; add `updated_at` later |
+| G2 | no `updated_at` on Attempt / AttemptAnswer | **done (v1.2.0)**: trigger-filled change log on IlmIldizi (`eduexport/0002`), change feed + invalidations; EduIntelligence orders rows by `source_revision` |
 | G3 | no grade level | `0` = unknown; analytics treat grade 0 as "not recorded" |
 | G4 | Question / TestSet not versioned | export `question_key` only; edits to a question change its statistics silently — document, consider versioning in IlmIldizi |
 | G5 | profile deletion leaves no trace | **done**: `ExportTombstone` + `deletions` feed (EduIntelligence does not consume it yet) |
@@ -154,3 +154,13 @@ Nullable(UInt32)` — reviewed 2026-11-18.
 - **Rollback:** there is no down migration. Rolling back the application is safe with the
   Nullable column (older code never writes NULL). Reverting the column to `UInt32` would
   fail while NULLs exist and is not needed.
+
+## 8. Contract v1.2.0 (G2 change feed)
+
+- New optional field `source_revision` (integer) on both record datasets.
+- `change_head` → `[{source_revision: H}]`; `mode=changes` on `assessment_attempts` and
+  `question_responses`; dataset `invalidations`
+  (`attempt_key`, `question_key|null`, `reason`, `source_revision`).
+- Backward compatible: v1.1.0 consumers keep the snapshot cursors; new fields are optional.
+- IlmIldizi side: branch `feat/eduexport-change-tracking` (stacked on `feat/eduexport`);
+  triggers tested on SQLite and PostgreSQL 16.

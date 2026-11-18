@@ -18,6 +18,8 @@ from eduintel.modules.sync.models import SyncState
 from eduintel.modules.sync.simulator import EduExportSimulator
 
 from .test_data_platform import (  # noqa: F401  (fixtures)
+    ATTEMPTS_YAML,
+    RESPONSES_YAML,
     Platform,
     _contract,
     _source,
@@ -29,7 +31,7 @@ from .test_data_platform import (  # noqa: F401  (fixtures)
 KEY, SECRET = "k-test", "s3cret-for-tests"
 _CONTRACT_DIR = Path(__file__).resolve().parents[3] / "data" / "contracts" / "ilmildizi"
 ILMILDIZI_CONTRACTS = {
-    name: (_CONTRACT_DIR / f"{name}.v1.1.0.yaml").read_text("utf-8")
+    name: (_CONTRACT_DIR / f"{name}.v1.2.0.yaml").read_text("utf-8")
     for name in ("assessment_attempts", "question_responses")
 }
 
@@ -224,3 +226,96 @@ async def test_real_source_stays_blocked_while_legal_basis_is_pending(
     async with deps.sessionmaker() as session:
         jobs = (await session.scalars(select(ImportJob).where(ImportJob.source_id == real))).all()
     assert jobs == []
+
+
+# --------------------------------------------------------------------------- change feed (G2)
+
+
+def _with_revision(document: str) -> str:
+    """Synthetic contract at v1.2.0 with the optional source_revision field."""
+    lines = document.replace("version: 1.0.0", "version: 1.2.0").splitlines()
+    last_field = max(i for i, line in enumerate(lines) if line.startswith("  - {name:"))
+    lines.insert(
+        last_field + 1,
+        "  - {name: source_revision, type: integer, required: false, class: P1, "
+        "destination: source_revision}",
+    )
+    return "\n".join(lines) + "\n"
+
+
+async def _silver(deps: PipelineDeps, sql: str, source: uuid.UUID, **params: Any) -> list[Any]:
+    result = await deps.clickhouse.query(sql, parameters={"s": source, **params})
+    return list(result.result_rows)
+
+
+async def test_change_feed_applies_corrections_and_invalidations(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    for document in (ATTEMPTS_YAML, RESPONSES_YAML):
+        contract = await _contract(platform.admin, str(platform.source), _with_revision(document))
+        approved = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
+        assert approved.status_code == 200, approved.text
+    sim = EduExportSimulator(
+        tmp_path, key_id=KEY, secret=SECRET, learners=40, months=1, change_feed=True
+    )
+    client = _client(sim)
+    first = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in first.values()), first
+    assert first["assessment_attempts"].complete and first["question_responses"].complete
+
+    attempts = sim.data["assessment_attempts"]
+    fixed_key, flagged_key, edited_key = (a["attempt_key"] for a in attempts[:3])
+    q_total = next(a["question_count"] for a in attempts if a["attempt_key"] == fixed_key)
+    sim.revise_attempt(
+        fixed_key,
+        correct_count=q_total,
+        incorrect_count=0,
+        unanswered_count=0,
+        total_score=q_total,
+        normalized_score=100.0,
+    )
+    sim.invalidate_attempt(flagged_key, "cheating_flagged")
+    dropped_q = next(
+        r["question_key"] for r in sim.data["question_responses"] if r["attempt_key"] == edited_key
+    )
+    sim.delete_answer(edited_key, dropped_q)
+
+    second = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in second.values()), second
+    assert second["assessment_attempts:changes"].records == 2  # revised + edited
+    assert second["invalidations"].records == 2  # flagged attempt + deleted answer
+
+    def att(key: str) -> uuid.UUID:
+        return uuid.uuid5(platform.source, key)
+
+    score = await _silver(
+        deps,
+        "SELECT normalized_score FROM ei_silver.assessment_attempts FINAL "
+        "WHERE source_id = {s:UUID} AND attempt_id = {a:UUID}",
+        platform.source,
+        a=att(fixed_key),
+    )
+    assert score == [(100.0,)]  # the correction replaced the snapshot row
+    gone = await _silver(
+        deps,
+        "SELECT (SELECT count() FROM ei_silver.assessment_attempts FINAL "
+        "WHERE source_id = {s:UUID} AND attempt_id = {a:UUID}), "
+        "(SELECT count() FROM ei_silver.question_responses FINAL "
+        "WHERE source_id = {s:UUID} AND attempt_id = {a:UUID})",
+        platform.source,
+        a=att(flagged_key),
+    )
+    assert gone == [(0, 0)]
+    answer = await _silver(
+        deps,
+        "SELECT count() FROM ei_silver.question_responses FINAL WHERE source_id = {s:UUID} "
+        "AND attempt_id = {a:UUID} AND question_id = {q:UUID}",
+        platform.source,
+        a=att(edited_key),
+        q=att(dropped_q),
+    )
+    assert answer == [(0,)]
+
+    third = _by(await sync_source(deps, client, platform.source))
+    assert third["assessment_attempts:changes"].batches == 0  # nothing new: idempotent
+    assert third["invalidations"].records == 0

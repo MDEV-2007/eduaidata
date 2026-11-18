@@ -32,11 +32,34 @@ Protocol and fields: [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTR
 | Crash after a batch was stored | next run finishes the pending job, then advances |
 | Import job failed (contract, quality) | cursor unchanged, error recorded; fix and rerun |
 | Same batch fetched twice | identical checksum → existing job reused; natural-key upserts in silver |
-| Records changed after export | not detected by the cursor (no `updated_at` in IlmIldizi, gap G2); 30-day re-read window is **not implemented yet** |
+| Records changed after export | eduexport v1.2.0 change feed (below): corrections are re-sent with a newer `source_revision`, invalid records are removed |
 | Deletions | `deletions` feed is pulled after the record datasets; each pseudonym is erased from bronze and silver (`warehouse/erasure.py`), audited as `learners.erased`; gold is rebuilt without them on the next build |
 
 A new gold version is built after imports and stays invisible to analytics until it is
 approved in Datasets, exactly as for uploads.
+
+## Change feed (eduexport v1.2.0, G2)
+
+When the source offers `change_head`, the engine:
+
+1. stores the head sequence `H` once (`_change_feed` sync state);
+2. runs the snapshot through the legacy cursors, adding `source_revision = H` to every row;
+3. after both datasets finish, starts `assessment_attempts` / `question_responses` with
+   `mode=changes` and `invalidations` from `H`;
+4. every run then pulls changes (current state of each touched attempt, with its newest
+   `source_revision`) and invalidations (`cheating_flagged`, `attempt_deleted`,
+   `answer_deleted`, `not_eligible`, `not_completed`), which are removed from bronze and
+   silver in one mutation per table (`warehouse/erasure.invalidate_records`), audited as
+   `records.invalidated`.
+
+Ordering: a row with a revision gets `ingest_version = 2^62 + source_revision`
+(`ingestion/pipeline.row_version`), so ReplacingMergeTree keeps the newest source state
+and revision rows always beat rows imported before revisions existed. Sources without a
+change feed keep the import-time version, unchanged. ClickHouse migration `0006` adds the
+nullable `source_revision` column (additive).
+
+An empty change page still advances the cursor (all touched attempts may be ineligible).
+Re-running is idempotent (`tests/test_sync.py::test_change_feed_applies_corrections_and_invalidations`).
 
 ## Configuration
 

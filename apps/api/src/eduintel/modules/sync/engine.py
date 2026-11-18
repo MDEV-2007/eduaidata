@@ -35,7 +35,7 @@ from eduintel.modules.ingestion.pipeline import PipelineDeps, process_import
 from eduintel.modules.ingestion.service import UploadManifest, intake
 from eduintel.modules.sync.client import EduExportClient, EduExportError
 from eduintel.modules.sync.models import SyncState
-from eduintel.modules.warehouse.erasure import erase_learners
+from eduintel.modules.warehouse.erasure import erase_learners, invalidate_records
 
 logger = logging.getLogger(__name__)
 SYSTEM = AuditContext(ActorType.SYSTEM, None, None, None)
@@ -55,6 +55,7 @@ class DatasetResult:
     records: int = 0
     jobs: list[str] = field(default_factory=list)
     error: str | None = None
+    complete: bool = False  # reached the end of the source's data in this run
 
 
 async def _state(session: AsyncSession, source_id: uuid.UUID, dataset: str) -> SyncState:
@@ -139,7 +140,7 @@ def _check_synthetic(is_synthetic: bool, source: DataSource) -> None:
         raise SyncError("is_synthetic of the export does not match the data source")
 
 
-async def _sync_records(
+async def _sync_records(  # noqa: PLR0915  (one linear, checkpointed loop)
     deps: PipelineDeps,
     client: EduExportClient,
     source: DataSource,
@@ -148,10 +149,15 @@ async def _sync_records(
     page_size: int,
     batch_records: int,
     max_batches: int | None,
+    mode: str | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> DatasetResult:
-    result = DatasetResult(dataset)
+    """Pull one dataset. ``mode="changes"`` follows the change feed (own cursor state);
+    ``extra`` adds fields to every record (snapshot rows get source_revision = head)."""
+    state_name = f"{dataset}:changes" if mode == "changes" else dataset
+    result = DatasetResult(state_name)
     async with deps.sessionmaker() as session:
-        state_id = (await _state(session, source.id, dataset)).id
+        state_id = (await _state(session, source.id, state_name)).id
         await session.commit()
     error = await _settle_pending(deps, state_id)
     if error and "still" in error:
@@ -167,20 +173,27 @@ async def _sync_records(
             state.last_run_at = datetime.now(UTC)
             await session.commit()
 
+        committed = cursor
         records: list[dict[str, Any]] = []
         version = "1.0.0"
         has_more = False
         while len(records) < batch_records:
-            page = await client.page(dataset, cursor=cursor, limit=page_size)
+            page = await client.page(dataset, cursor=cursor, limit=page_size, mode=mode)
             _check_synthetic(page.is_synthetic, source)
             version = page.contract_version
-            records.extend(page.records)
+            records.extend({**(extra or {}), **r} for r in page.records)
             has_more = page.has_more
-            if page.records:
+            # A change-feed page can be empty yet advance (all touched attempts ineligible).
+            if page.records or mode == "changes":
                 cursor = page.next_cursor
             if not page.has_more:
                 break
         if not records:
+            if cursor != committed:
+                await _commit_cursor(deps, state_id, cursor)
+            if has_more:
+                continue
+            result.complete = True
             break
 
         payload = _jsonl(records)
@@ -219,8 +232,125 @@ async def _sync_records(
         result.batches += 1
         result.records += len(records)
         if not has_more:
+            result.complete = True
             break
     return result
+
+
+async def _commit_cursor(deps: PipelineDeps, state_id: uuid.UUID, cursor: str | None) -> None:
+    async with deps.sessionmaker() as session:
+        state = await session.get(SyncState, state_id)
+        if state is None:
+            raise SyncError("sync state disappeared")
+        state.cursor = cursor
+        state.last_success_at = datetime.now(UTC)
+        await session.commit()
+
+
+async def _sync_invalidations(
+    deps: PipelineDeps, client: EduExportClient, source: DataSource, page_size: int
+) -> DatasetResult:
+    """Remove records the source says are no longer valid (flagged, deleted, ineligible)."""
+    result = DatasetResult("invalidations")
+    async with deps.sessionmaker() as session:
+        state = await _state(session, source.id, "invalidations")
+        state_id, cursor = state.id, state.cursor
+        await session.commit()
+    while True:
+        page = await client.page("invalidations", cursor=cursor, limit=page_size)
+        _check_synthetic(page.is_synthetic, source)
+        attempts = [
+            uuid.uuid5(source.id, str(r["attempt_key"]))
+            for r in page.records
+            if not r.get("question_key")
+        ]
+        answers = [
+            (
+                uuid.uuid5(source.id, str(r["attempt_key"])),
+                uuid.uuid5(source.id, str(r["question_key"])),
+            )
+            for r in page.records
+            if r.get("question_key")
+        ]
+        await invalidate_records(
+            deps.clickhouse,
+            organization_id=source.organization_id,
+            source_id=source.id,
+            attempt_ids=attempts,
+            answers=answers,
+        )
+        cursor = page.next_cursor
+        async with deps.sessionmaker() as session:
+            current = await session.get(SyncState, state_id)
+            if current is None:
+                raise SyncError("sync state disappeared")
+            current.cursor = cursor
+            current.records_synced += len(page.records)
+            current.last_run_at = current.last_success_at = datetime.now(UTC)
+            if page.records:
+                reasons: dict[str, int] = {}
+                for r in page.records:
+                    reasons[str(r["reason"])] = reasons.get(str(r["reason"]), 0) + 1
+                record(
+                    session,
+                    SYSTEM,
+                    action="records.invalidated",
+                    organization_id=source.organization_id,
+                    resource_type="data_source",
+                    resource_id=source.id,
+                    metadata={"count": len(page.records), "reasons": reasons},
+                )
+            await session.commit()
+        result.records += len(page.records)
+        result.batches += 1 if page.records else 0
+        if not page.has_more:
+            result.complete = True
+            return result
+
+
+FEED_STATE = "_change_feed"
+
+
+async def _feed(
+    deps: PipelineDeps, client: EduExportClient, source: DataSource
+) -> dict[str, Any] | None:
+    """Change-feed bookkeeping {head, head_cursor, snapshot_done}; ``None`` when the source
+    has no change feed (eduexport before v1.2.0), which keeps the legacy cursors."""
+    async with deps.sessionmaker() as session:
+        state = await _state(session, source.id, FEED_STATE)
+        await session.commit()
+        if state.cursor:
+            stored: dict[str, Any] = json.loads(state.cursor)
+            return stored
+    try:
+        page = await client.page("change_head")
+    except EduExportError:
+        return None
+    if not page.records:
+        return None
+    feed: dict[str, Any] = {
+        "head": int(page.records[0]["source_revision"]),
+        "head_cursor": page.next_cursor,
+        "snapshot_done": False,
+    }
+    await _save_feed(deps, source, feed)
+    return feed
+
+
+async def _save_feed(deps: PipelineDeps, source: DataSource, feed: dict[str, Any]) -> None:
+    async with deps.sessionmaker() as session:
+        state = await _state(session, source.id, FEED_STATE)
+        state.cursor = json.dumps(feed)
+        await session.commit()
+
+
+async def _start_change_cursors(deps: PipelineDeps, source: DataSource, cursor: str) -> None:
+    async with deps.sessionmaker() as session:
+        for name in (*(f"{d}:changes" for d in RECORD_DATASETS), "invalidations"):
+            state = await _state(session, source.id, name)
+            if state.cursor is None:
+                state.cursor = cursor
+        await session.commit()
 
 
 async def _sync_deletions(
@@ -306,18 +436,46 @@ async def sync_source(
     failed = False
     try:
         results.append(await _sync_labels(deps, client, source, page_size))
-        for dataset in RECORD_DATASETS:
-            outcome = await _sync_records(
-                deps,
-                client,
-                source,
-                dataset,
-                page_size=page_size,
-                batch_records=batch_records,
-                max_batches=max_batches,
-            )
-            results.append(outcome)
-            failed = failed or outcome.error is not None
+        feed = await _feed(deps, client, source)
+        if feed is None or not feed["snapshot_done"]:
+            # Snapshot via the legacy cursors. With a change feed every snapshot row carries
+            # the head revision, so any later change (seq > head) wins over it in silver.
+            extra = {"source_revision": feed["head"]} if feed else None
+            snapshot = [
+                await _sync_records(
+                    deps,
+                    client,
+                    source,
+                    dataset,
+                    page_size=page_size,
+                    batch_records=batch_records,
+                    max_batches=max_batches,
+                    extra=extra,
+                )
+                for dataset in RECORD_DATASETS
+            ]
+            results.extend(snapshot)
+            failed = any(o.error is not None for o in snapshot)
+            if feed and not failed and all(o.complete for o in snapshot):
+                feed["snapshot_done"] = True
+                await _save_feed(deps, source, feed)
+                await _start_change_cursors(deps, source, feed["head_cursor"])
+        if feed and feed["snapshot_done"] and not failed:
+            for dataset in RECORD_DATASETS:
+                outcome = await _sync_records(
+                    deps,
+                    client,
+                    source,
+                    dataset,
+                    page_size=page_size,
+                    batch_records=batch_records,
+                    max_batches=max_batches,
+                    mode="changes",
+                )
+                results.append(outcome)
+                failed = failed or outcome.error is not None
+            if not failed:
+                results.append(await _sync_invalidations(deps, client, source, page_size))
         results.append(await _sync_deletions(deps, client, source, page_size))
     except (EduExportError, SyncError) as exc:
         failed = True

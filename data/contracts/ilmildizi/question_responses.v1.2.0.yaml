@@ -1,6 +1,6 @@
-# IlmIldizi eduexport v1.1.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
+# IlmIldizi eduexport v1.2.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
 contract: question_responses
-version: 1.1.0
+version: 1.2.0
 legal_basis: pending
 delivery:
   format: jsonl
@@ -15,4 +15,5 @@ fields:
   - {name: is_correct, type: boolean, required: false, class: P1, destination: is_correct}
   - {name: response_time_ms, type: integer, required: false, class: P1, destination: response_time_ms}  # null = not measured (G1)
   - {name: response_date, type: date, class: P1, destination: response_date}
+  - {name: source_revision, type: integer, required: false, class: P1, destination: source_revision}  # change seq (G2)
 retention: silver_24m

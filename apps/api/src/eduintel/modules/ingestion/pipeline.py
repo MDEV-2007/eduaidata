@@ -208,9 +208,29 @@ def _to_rows(
         else:
             values = [None] * frame.height
         columns.append(values)
-    system = [job.organization_id, job.source_id, job.id, job.is_synthetic, ingested_at, version]
-    rows = [[*system, *values] for values in zip(*columns, strict=True)]
+    system = [job.organization_id, job.source_id, job.id, job.is_synthetic, ingested_at]
+    revisions = (
+        frame["source_revision"].to_list()
+        if "source_revision" in frame.columns
+        else [None] * frame.height
+    )
+    rows = [
+        [*system, row_version(version, revision), *values]
+        for revision, values in zip(revisions, zip(*columns, strict=True), strict=True)
+    ]
     return names, rows
+
+
+REVISION_BASE = 1 << 62  # above any millisecond timestamp, below UInt64 max
+
+
+def row_version(job_version: int, source_revision: int | None) -> int:
+    """ReplacingMergeTree version of a row. A row carrying the source's change sequence
+    (eduexport v1.2.0) is ordered by that sequence and always beats rows imported before
+    revisions existed; other rows keep the import time, as before."""
+    if source_revision is None:
+        return job_version
+    return REVISION_BASE + int(source_revision)
 
 
 async def _pass2(

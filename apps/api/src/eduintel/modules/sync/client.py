@@ -15,7 +15,15 @@ from urllib.parse import urlencode, urlsplit
 
 import httpx
 
-DATASETS = ("labels", "assessment_attempts", "question_responses", "deletions")
+DATASETS = (
+    "labels",
+    "assessment_attempts",
+    "question_responses",
+    "deletions",
+    "invalidations",
+    "change_head",
+)
+CHANGE_MODE_DATASETS = ("assessment_attempts", "question_responses")
 MAX_PAGE = 5000
 MAX_RESPONSE_BYTES = 64 * 1024 * 1024  # a 5000-record page is a few MB
 
@@ -65,12 +73,23 @@ class EduExportClient:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def page(self, dataset: str, *, cursor: str | None = None, limit: int = MAX_PAGE) -> Page:
+    async def page(
+        self,
+        dataset: str,
+        *,
+        cursor: str | None = None,
+        limit: int = MAX_PAGE,
+        mode: str | None = None,
+    ) -> Page:
         if dataset not in DATASETS:
             raise EduExportError(f"unknown dataset {dataset}")
+        if mode not in (None, "changes") or (mode and dataset not in CHANGE_MODE_DATASETS):
+            raise EduExportError(f"{dataset}: mode {mode} not supported")
         params = {"limit": str(min(max(limit, 1), MAX_PAGE))}
         if cursor:
             params["cursor"] = cursor
+        if mode:
+            params["mode"] = mode
         path = f"{self._prefix}/api/eduexport/v1/{dataset}"
         query = canonical_query(params)
         timestamp = str(int(time.time()))
@@ -90,7 +109,9 @@ class EduExportClient:
         if len(response.content) > MAX_RESPONSE_BYTES:
             raise EduExportError(f"{dataset}: response larger than {MAX_RESPONSE_BYTES} bytes")
         body = response.json()
-        if len(body.get("records", [])) > int(params["limit"]):
+        # In change mode `limit` bounds change-log rows; one changed attempt re-sends all of
+        # its answers, so the record count may legitimately exceed it (bytes still capped).
+        if mode is None and len(body.get("records", [])) > int(params["limit"]):
             raise EduExportError(f"{dataset}: source returned more records than requested")
         if body.get("contract") != dataset:
             raise EduExportError(f"{dataset}: response is for {body.get('contract')}")

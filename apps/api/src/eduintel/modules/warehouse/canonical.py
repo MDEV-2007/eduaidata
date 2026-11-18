@@ -87,6 +87,8 @@ DATASETS: dict[CanonicalDataset, DatasetSpec] = {
                 allowed=frozenset({"<12", "12-14", "15-17", "18-24", "25+"}),
             ),
             Column("region_code", K.STRING, required=False, pattern=r"^[A-Z0-9-]{2,12}$"),
+            # Source change sequence (eduexport v1.2.0, G2): newer revisions win in silver.
+            Column("source_revision", K.INTEGER, required=False, minimum=0),
         ),
         natural_key=("attempt_id",),
         sum_rules=(
@@ -104,6 +106,7 @@ DATASETS: dict[CanonicalDataset, DatasetSpec] = {
             Column("is_correct", K.BOOLEAN, required=False),
             Column("response_time_ms", K.INTEGER, required=False, minimum=0, maximum=21_600_000),
             Column("response_date", K.DATE),
+            Column("source_revision", K.INTEGER, required=False, minimum=0),
         ),
         natural_key=("attempt_id", "question_id"),
     ),
