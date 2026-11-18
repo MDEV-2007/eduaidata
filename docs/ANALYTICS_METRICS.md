@@ -82,3 +82,17 @@ exports the same approved, suppressed aggregates. Every export is written to the
 Synthetic exports start with a `# SYNTHETIC DATA` line and carry `synthetic` in the file
 name. Cells beginning with `= + - @` are prefixed with `'` to stop spreadsheet formula
 injection.
+
+
+## 6. Question content versions and response time (G4, G1)
+
+Since ClickHouse migration `0007`, question statistics come from `ei_gold.question_cells_v2`
+(one item per question **content version**; version 0 = answered before versioning). A
+question edited while being answered appears once per version, labelled `(vN)`, with
+`content_changed = true`; Rasch calibration uses the same items. Older approved gold
+versions without v2 rows fall back to `question_cells`.
+
+Response time: only answers with a measured time count (unknown = NULL, never 0). Gold keeps
+the timed-answer count and a 10-bucket log-scale histogram (bounds 2, 5, 10, 20, 40, 60, 120,
+300, 600 s); the reported median is interpolated in the merged histogram and is shown only
+from 30 timed answers (`timed_share` reports coverage).

@@ -35,8 +35,8 @@ from eduintel.modules.datasets.service import published_version
 from eduintel.modules.identity.principal import Principal
 from eduintel.modules.identity.rbac import Permission
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
-from eduintel.modules.ml.service import FIT_RANGE, deployed_calibration
-from eduintel.modules.warehouse.gold import GOLD_DATASET
+from eduintel.modules.ml.service import FIT_RANGE, deployed_calibration, item_id
+from eduintel.modules.warehouse.gold import GOLD_DATASET, RT_BOUNDS_MS
 
 Granularity = Literal["month", "quarter", "year"]
 MIN_TREND_PERIODS = 3
@@ -55,6 +55,7 @@ _SUPPORTED: dict[str, frozenset[str]] = {
     "assessment_cells": frozenset({"date", "subject", "assessment_type"}),
     "topic_cells": frozenset({"date", "subject", "grade", "assessment_type", "topic"}),
     "question_cells": frozenset({"date", "subject", "topic"}),
+    "question_cells_v2": frozenset({"date", "subject", "topic"}),
 }
 
 
@@ -459,22 +460,50 @@ class Analytics:
         items.sort(key=lambda i: (i["correct_rate"] is None, i["correct_rate"] or 0))
         return self.envelope(items, await self._suppressed("topic_cells"))
 
+    async def _has_v2(self) -> bool:
+        where, params = self._where("question_cells_v2", include_suppressed=True)
+        rows = await self._rows(
+            f"SELECT count() AS n FROM ei_gold.question_cells_v2 WHERE {where}", params
+        )
+        return int(rows[0]["n"]) > 0
+
     async def questions(
         self,
         *,
         limit: int = 200,
         order: Literal["hardest", "easiest", "discrimination"] = "hardest",
     ) -> dict[str, Any]:
-        where, params = self._where("question_cells")
-        rows = await self._rows(
-            "SELECT question_id, any(subject_id) AS subj, any(topic_id) AS topic, "
-            "sum(responses) AS n, sum(correct) AS c, sum(incorrect) AS i, sum(unanswered) AS u, "
-            f"{RESPONSE_TIME_EXPR} AS rt, "
-            "sumIf(discrimination_index * responses, discrimination_index IS NOT NULL) / "
-            "nullIf(sumIf(responses, discrimination_index IS NOT NULL), 0) AS disc "
-            f"FROM ei_gold.question_cells WHERE {where} GROUP BY question_id",
-            params,
-        )
+        v2 = await self._has_v2()
+        table = "question_cells_v2" if v2 else "question_cells"
+        where, params = self._where(table)
+        if v2:
+            # G4: one row per (question, content version); response time from the merged
+            # histogram of measured answers only (G1).
+            rows = await self._rows(
+                "SELECT question_id, question_version, any(subject_id) AS subj, "
+                "any(topic_id) AS topic, sum(responses) AS n, sum(correct) AS c, "
+                "sum(incorrect) AS i, sum(unanswered) AS u, sum(timed_responses) AS timed, "
+                "sumForEach(response_time_buckets) AS rt_buckets, "
+                "sumIf(discrimination_index * responses, discrimination_index IS NOT NULL) / "
+                "nullIf(sumIf(responses, discrimination_index IS NOT NULL), 0) AS disc "
+                f"FROM ei_gold.question_cells_v2 WHERE {where} "
+                "GROUP BY question_id, question_version",
+                params,
+            )
+        else:
+            rows = await self._rows(
+                "SELECT question_id, 0 AS question_version, any(subject_id) AS subj, "
+                "any(topic_id) AS topic, sum(responses) AS n, sum(correct) AS c, "
+                "sum(incorrect) AS i, sum(unanswered) AS u, NULL AS timed, [] AS rt_buckets, "
+                f"{RESPONSE_TIME_EXPR} AS rt, "
+                "sumIf(discrimination_index * responses, discrimination_index IS NOT NULL) / "
+                "nullIf(sumIf(responses, discrimination_index IS NOT NULL), 0) AS disc "
+                f"FROM ei_gold.question_cells WHERE {where} GROUP BY question_id",
+                params,
+            )
+        versions_per_question: dict[Any, int] = defaultdict(int)
+        for row in rows:
+            versions_per_question[row["question_id"]] += 1
         calibration = await deployed_calibration(
             self.session,
             organization_id=self.scope.filters.organization_id,
@@ -483,7 +512,8 @@ class Analytics:
         items: list[dict[str, Any]] = []
         for row in rows:
             n = int(row["n"])
-            item = calibration.get(row["question_id"])
+            version = int(row["question_version"] or 0)
+            item = calibration.get(item_id(row["question_id"], version))
             correct = rate(int(row["c"]), n)
             disc = None if row["disc"] is None else float(row["disc"])
             flags = []
@@ -493,16 +523,31 @@ class Analytics:
                 flags.append("too_hard")
             if disc is not None and disc < 0.2:
                 flags.append("low_discrimination")
+            label = await self._label(LabelKind.QUESTION, row["question_id"])
+            if version and versions_per_question[row["question_id"]] > 1:
+                label = f"{label} (v{version})"
+            timed = None if row.get("timed") is None else int(row["timed"])
+            if v2:
+                response_time = (
+                    approx_rt_median(list(row["rt_buckets"]))
+                    if timed and timed >= MIN_TIMED_RESPONSES
+                    else None
+                )
+            else:
+                response_time = None if row["rt"] is None else float(row["rt"])
             items.append(
                 {
                     "question_id": str(row["question_id"]),
-                    "question": await self._label(LabelKind.QUESTION, row["question_id"]),
+                    "question_version": version or None,
+                    "content_changed": versions_per_question[row["question_id"]] > 1,
+                    "question": label,
                     "subject": await self._label(LabelKind.SUBJECT, row["subj"]),
                     "topic": await self._label(LabelKind.TOPIC, row["topic"]),
                     "responses": n,
                     "correct_rate": r(correct, 4),
                     "unanswered_rate": r(rate(int(row["u"]), n), 4),
-                    "response_time_ms_approx": int(row["rt"]) if row["rt"] is not None else None,
+                    "response_time_ms_approx": int(response_time) if response_time else None,
+                    "timed_share": r(rate(timed, n), 4) if timed is not None else None,
                     "discrimination_index": r(disc, 3),
                     "irt_difficulty": r(item.difficulty, 3) if item else None,
                     "irt_standard_error": r(item.standard_error, 3) if item else None,
@@ -519,7 +564,7 @@ class Analytics:
                 key=lambda i: i["correct_rate"] if i["correct_rate"] is not None else 1.0,
                 reverse=order == "easiest",
             )
-        return self.envelope(items[:limit], await self._suppressed("question_cells"))
+        return self.envelope(items[:limit], await self._suppressed(table))
 
     async def assessments(self) -> dict[str, Any]:
         where, params = self._where("assessment_cells")
@@ -624,6 +669,27 @@ async def grouped_correct(engine: Analytics, dimension: str) -> list[dict[str, A
         f"FROM ei_gold.topic_cells WHERE {where} GROUP BY key ORDER BY key",
         params,
     )
+
+
+MIN_TIMED_RESPONSES = 30  # below this, a response-time median is not reported
+
+
+def approx_rt_median(buckets: list[int]) -> float | None:
+    """Median response time (ms) interpolated inside the histogram bucket holding the
+    50th percentile; the open last bucket reports its lower bound."""
+    total = sum(buckets)
+    if not total:
+        return None
+    edges = (0, *RT_BOUNDS_MS)
+    half, seen = total / 2, 0
+    for index, count in enumerate(buckets):
+        if count and seen + count >= half:
+            if index >= len(RT_BOUNDS_MS):
+                return float(RT_BOUNDS_MS[-1])
+            low, high = edges[index], RT_BOUNDS_MS[index]
+            return low + (half - seen) / count * (high - low)
+        seen += count
+    return float(RT_BOUNDS_MS[-1])
 
 
 def _calibration_status(item: Any) -> str:

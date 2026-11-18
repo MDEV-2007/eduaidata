@@ -436,6 +436,15 @@ async def _train_performance(deps: TrainingDeps, model: ModelVersion) -> dict[st
     }
 
 
+def item_id(question_id: uuid.UUID, version: int | None) -> uuid.UUID:
+    """Calibration item key (G4): the question itself for answers given before versioning
+    (version NULL/0), otherwise one item per content version, so a question edited after
+    students answered it is never pooled with its earlier wording or key."""
+    if not version:
+        return question_id
+    return uuid.uuid5(question_id, f"v{version}")
+
+
 async def _train_calibration(
     deps: TrainingDeps, model: ModelVersion, session: AsyncSession
 ) -> dict[str, Any]:
@@ -443,13 +452,21 @@ async def _train_calibration(
     params["permille"] = await _permille(deps, "question_responses", params)
     frame = await _fetch(
         deps,
-        "SELECT attempt_id, question_id, subject_id, is_correct "
+        "SELECT attempt_id, question_id, question_version, subject_id, is_correct "
         "FROM ei_silver.question_responses FINAL "
         f"WHERE organization_id = {{org:UUID}} AND is_synthetic = {{synthetic:Bool}} AND {_SAMPLE}",
         params,
     )
     if frame.height == 0:
         raise InsufficientTrainingDataError("No responses in silver")
+    frame = frame.with_columns(
+        pl.struct(["question_id", "question_version"])
+        .map_elements(
+            lambda r: str(item_id(uuid.UUID(str(r["question_id"])), r["question_version"])),
+            return_dtype=pl.Utf8,
+        )
+        .alias("item_id")
+    )
     subjects: dict[str, Any] = {}
     item_rows: list[dict[str, Any]] = []
     for subject_id, part in frame.group_by("subject_id"):
@@ -460,14 +477,12 @@ async def _train_calibration(
                 "attempts": attempts.len(),
             }
             continue
-        counts = part.group_by("question_id").len()
-        keep = counts.filter(pl.col("len") >= MIN_ITEM_RESPONSES)["question_id"]
-        usable = part.filter(pl.col("question_id").is_in(keep.implode()))
+        counts = part.group_by("item_id").len()
+        keep = counts.filter(pl.col("len") >= MIN_ITEM_RESPONSES)["item_id"]
+        usable = part.filter(pl.col("item_id").is_in(keep.implode()))
         pivot = usable.with_columns(
             pl.col("is_correct").cast(pl.Float64), pl.col("attempt_id").cast(pl.Utf8)
-        ).pivot(
-            on="question_id", index="attempt_id", values="is_correct", aggregate_function="first"
-        )
+        ).pivot(on="item_id", index="attempt_id", values="is_correct", aggregate_function="first")
         questions = [c for c in pivot.columns if c != "attempt_id"]
         matrix = pivot.select(questions).to_numpy().astype(np.float64)
         result = await asyncio.to_thread(irt.fit_rasch, matrix)

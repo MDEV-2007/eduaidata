@@ -1,7 +1,7 @@
-# IlmIldizi eduexport v1.2.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
+# IlmIldizi eduexport v1.3.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
 # legal_basis stays "pending" until the legal gate: a real source cannot activate it.
 contract: assessment_attempts
-version: 1.2.0
+version: 1.3.0
 legal_basis: pending
 delivery:
   format: jsonl
@@ -23,6 +23,7 @@ fields:
   - {name: normalized_score, type: number, class: P1, destination: normalized_score}
   - {name: completion_duration_s, type: integer, class: P1, destination: completion_duration_s}
   - {name: source_revision, type: integer, required: false, class: P1, destination: source_revision}  # change seq (G2)
+  - {name: assessment_version, type: integer, required: false, class: P0, destination: assessment_version}  # test content version (G4)
 quality_rules:
   - {type: between, field: completion_duration_s, min: 0, max: 21600}
 retention: silver_24m

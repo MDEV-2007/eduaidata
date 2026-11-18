@@ -1,6 +1,6 @@
 # G2 / G4 — Integration Risk Review and Implementation Plan (for approval)
 
-Date: 2026-11-18. Status: **approved 2026-11-18.** Done: step 1 (IlmIldizi PR #2), step 2 (`feat/eduexport-change-tracking`), step 3 (EduIntelligence change-feed consumer). Steps 4–7 pending. PR #1 stays
+Date: 2026-11-18. Status: **approved 2026-11-18.** Done: step 1 (IlmIldizi PR #2), step 2 (PR #3), step 3 (EduIntelligence change-feed consumer), step 4 (IlmIldizi content versions, `feat/content-versioning`), step 5 (EduIntelligence per-version items), step 6 (response-time histogram metric). Step 7: erasure batching done; eduexport snapshot paging (R7) and incremental gold (R9) deferred — measured cost is low and the snapshot runs once per source when the change feed is used. PR #1 stays
 unmerged; no production access; real-data transfer stays off; legal gate not assumed.
 
 Evidence levels: **verified** = read in source code at IlmIldizi `feat/eduexport` (06c16b7)

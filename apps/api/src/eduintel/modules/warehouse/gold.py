@@ -148,11 +148,60 @@ FROM (
 SETTINGS join_use_nulls = 1
 """
 
+# Response-time histogram upper bounds (ms), log-like; the last bucket is open-ended.
+RT_BOUNDS_MS = (2_000, 5_000, 10_000, 20_000, 40_000, 60_000, 120_000, 300_000, 600_000)
+
+
+def _rt_buckets() -> str:
+    edges = (0, *RT_BOUNDS_MS)
+    parts = [
+        f"countIf(r.response_time_ms >= {lo} AND r.response_time_ms < {hi})"
+        for lo, hi in zip(edges, RT_BOUNDS_MS, strict=False)
+    ]
+    parts.append(f"countIf(r.response_time_ms >= {RT_BOUNDS_MS[-1]})")
+    return "[" + ", ".join(parts) + "]"
+
+
+# G4: one item per (question, content version); version 0 = answered before versioning.
+# Also carries the timed-response count and histogram so medians can be merged across
+# months with the right weights (only measured times count; G1).
+QUESTION_V2_SQL = f"""
+INSERT INTO ei_gold.question_cells_v2
+SELECT organization_id, is_synthetic, {{version:UInt32}}, question_id, question_version,
+       subject_id, topic_id, period, {_RESPONSE_VALUES},
+       if(suppressed, NULL, toUInt32(timed)),
+       if(suppressed, [], arrayMap(x -> toUInt32(x), rt_buckets)),
+       if(suppressed, NULL, toUInt32(median_rt)),
+       if(suppressed OR n < 50 OR isNaN(disc), NULL, toFloat32(disc)),
+       now64(3)
+FROM (
+    SELECT r.organization_id AS organization_id, r.is_synthetic AS is_synthetic,
+           r.question_id AS question_id, ifNull(r.question_version, 0) AS question_version,
+           any(r.subject_id) AS subject_id, any(r.topic_id) AS topic_id,
+           toStartOfMonth(r.response_date) AS period,
+           {_RESPONSE_MEASURES},
+           countIf(r.response_time_ms IS NOT NULL) AS timed,
+           {_rt_buckets()} AS rt_buckets,
+           quantileExact(0.5)(r.response_time_ms) AS median_rt,
+           corr(toFloat64(ifNull(r.is_correct, false)), toFloat64(a.normalized_score)) AS disc
+    FROM ei_silver.question_responses AS r FINAL
+    LEFT JOIN (
+        SELECT attempt_id, normalized_score
+        FROM ei_silver.assessment_attempts FINAL
+        WHERE {_SCOPE}
+    ) AS a ON a.attempt_id = r.attempt_id
+    WHERE r.organization_id = {{org:UUID}} AND r.is_synthetic = {{synthetic:Bool}}
+    GROUP BY organization_id, is_synthetic, question_id, question_version, period
+)
+SETTINGS join_use_nulls = 1
+"""
+
 GOLD_TABLES: dict[str, str] = {
     "performance_cells": PERFORMANCE_SQL,
     "assessment_cells": ASSESSMENT_SQL,
     "topic_cells": TOPIC_SQL,
-    "question_cells": QUESTION_SQL,
+    "question_cells": QUESTION_SQL,  # kept for versions built before question_cells_v2
+    "question_cells_v2": QUESTION_V2_SQL,
 }
 
 

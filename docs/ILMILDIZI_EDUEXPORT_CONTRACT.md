@@ -1,4 +1,4 @@
-# IlmIldizi `eduexport` — Data Contract (DRAFT v1.2.0)
+# IlmIldizi `eduexport` — Data Contract (DRAFT v1.3.0)
 
 Status: **draft v1.1.0** (1.1.0: `response_time_ms` may be null). Implemented in IlmIldizi on branch `feat/eduexport`** (authorized
 by the owner on 2026-11-18; not merged, not deployed, disabled until configured).
@@ -123,7 +123,7 @@ deletion and by any `Profile` delete; deleted (inactive) accounts are no longer 
 | G1 | `time_spent_sec` nullable; canonical `response_time_ms` was required | **done (v1.1.0)**: canonical field optional, ClickHouse column Nullable (migration 0005), IlmIldizi exports `null`; medians use measured times only |
 | G2 | no `updated_at` on Attempt / AttemptAnswer | **done (v1.2.0)**: trigger-filled change log on IlmIldizi (`eduexport/0002`), change feed + invalidations; EduIntelligence orders rows by `source_revision` |
 | G3 | no grade level | `0` = unknown; analytics treat grade 0 as "not recorded" |
-| G4 | Question / TestSet not versioned | export `question_key` only; edits to a question change its statistics silently — document, consider versioning in IlmIldizi |
+| G4 | Question / TestSet not versioned | **done (v1.3.0)**: content versions in IlmIldizi (`tests_app/0041`), exported as `question_version` / `assessment_version`; EduIntelligence keeps one item per (question, version) |
 | G5 | profile deletion leaves no trace | **done**: `ExportTombstone` + `deletions` feed (EduIntelligence does not consume it yet) |
 | G6 | staff/test accounts mixed with learners | **done**: only `Profile.role = student`, active, non-staff accounts are exported |
 | G7 | minors present? consent wording? | legal gate, before any real data |
@@ -164,3 +164,15 @@ Nullable(UInt32)` — reviewed 2026-11-18.
 - Backward compatible: v1.1.0 consumers keep the snapshot cursors; new fields are optional.
 - IlmIldizi side: branch `feat/eduexport-change-tracking` (stacked on `feat/eduexport`);
   triggers tested on SQLite and PostgreSQL 16.
+
+## 9. Contract v1.3.0 (G4 content versions)
+
+- `question_responses.question_version` (optional): the question content version the answer
+  was graded against; `assessment_attempts.assessment_version` (optional): the test content
+  version at attempt start. NULL = answered before versioning existed.
+- A version changes only when the content hash changes (body, type, options and their
+  correctness, pairs, accepted answers, sub-questions, grouped key, reference answer).
+- EduIntelligence: ClickHouse `0007` (ADD COLUMN + `ei_gold.question_cells_v2`), analytics
+  and Rasch calibration per (question, version); `question_key` stays stable, so v1.2.0
+  consumers are unaffected.
+- IlmIldizi side: branch `feat/content-versioning` (stacked on #3, includes #2).

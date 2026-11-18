@@ -31,7 +31,7 @@ from .test_data_platform import (  # noqa: F401  (fixtures)
 KEY, SECRET = "k-test", "s3cret-for-tests"
 _CONTRACT_DIR = Path(__file__).resolve().parents[3] / "data" / "contracts" / "ilmildizi"
 ILMILDIZI_CONTRACTS = {
-    name: (_CONTRACT_DIR / f"{name}.v1.2.0.yaml").read_text("utf-8")
+    name: (_CONTRACT_DIR / f"{name}.v1.3.0.yaml").read_text("utf-8")
     for name in ("assessment_attempts", "question_responses")
 }
 

@@ -89,6 +89,8 @@ DATASETS: dict[CanonicalDataset, DatasetSpec] = {
             Column("region_code", K.STRING, required=False, pattern=r"^[A-Z0-9-]{2,12}$"),
             # Source change sequence (eduexport v1.2.0, G2): newer revisions win in silver.
             Column("source_revision", K.INTEGER, required=False, minimum=0),
+            # Test content version at attempt start (eduexport v1.3.0, G4).
+            Column("assessment_version", K.INTEGER, required=False, minimum=0),
         ),
         natural_key=("attempt_id",),
         sum_rules=(
@@ -107,6 +109,8 @@ DATASETS: dict[CanonicalDataset, DatasetSpec] = {
             Column("response_time_ms", K.INTEGER, required=False, minimum=0, maximum=21_600_000),
             Column("response_date", K.DATE),
             Column("source_revision", K.INTEGER, required=False, minimum=0),
+            # Question content version the answer was graded against (G4).
+            Column("question_version", K.INTEGER, required=False, minimum=0),
         ),
         natural_key=("attempt_id", "question_id"),
     ),
