@@ -29,19 +29,19 @@ from eduintel.core.logging import configure_logging
 from eduintel.core.observability import IMPORT_DURATION, TRAINING_RUNS, init_sentry
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
 from eduintel.modules.ingestion.pipeline import STALE_PROCESSING, PipelineDeps, process_import
-from eduintel.modules.ingestion.queue import PROCESS_IMPORT, TRAIN_MODEL, ArqJobQueue
+from eduintel.modules.ingestion.queue import PROCESS_IMPORT, RUN_SCHEDULED, TRAIN_MODEL, ArqJobQueue
 from eduintel.modules.ingestion.storage import build_object_store
 from eduintel.modules.jobs import service as jobs
 from eduintel.modules.jobs.models import RunTrigger
 from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.ml.service import TrainingDeps, train_model
+from eduintel.modules.scheduler import service as scheduler
 from eduintel.modules.sync.runner import run_configured
 from eduintel.modules.warehouse.gold import get_async_client
 
 logger = logging.getLogger("eduintel.worker")
 TRAINING_DEFER_SECONDS = 600
 TRAINING_MAX_DEFERRALS = 36  # up to 6 hours of backups before a training job gives up
-SYNC_KIND = "eduexport_sync"
 HEARTBEAT_SECONDS = 60
 _settings = get_settings()
 
@@ -205,40 +205,52 @@ async def prune_job_events(ctx: dict[str, Any]) -> None:
         logger.info("job events pruned", extra={"count": removed})
 
 
-async def sync_eduexport(ctx: dict[str, Any]) -> None:
-    """Pull the configured eduexport source (no-op unless EI_EDUEXPORT_* is set).
+def _sync_runner(ctx: dict[str, Any]) -> scheduler.SyncRunner:
+    async def run() -> list[dict[str, Any]]:
+        return await run_configured(ctx["deps"])
 
-    Each attempt is recorded as a job run; the engine's own gates (real-data approval,
-    active contracts) still decide whether anything is pulled.
-    """
-    if not _settings.eduexport_enabled:
-        return
-    try:
-        async with jobs.tracked_run(
-            ctx["db"].sessionmaker, SYNC_KIND, RunTrigger.SCHEDULE, worker_id=ctx["worker_id"]
-        ) as result:
-            results = await run_configured(ctx["deps"])
-            result["datasets"] = results
-        logger.info("eduexport sync finished", extra={"results": results})
-    except jobs.JobAlreadyRunningError:
-        logger.info("eduexport sync skipped: a run is already active")
-    except Exception:
-        logger.exception("eduexport sync failed")
+    return run
+
+
+async def scheduler_tick(ctx: dict[str, Any]) -> None:
+    """Catch-up scheduler (docs/DESKTOP_ARCHITECTURE.md §3.4): runs the sync if it is due
+    according to the persisted schedule. Disabled until enabled in the desktop app."""
+    result = await scheduler.tick(
+        ctx["db"].sessionmaker, _settings, _sync_runner(ctx), worker_id=ctx["worker_id"]
+    )
+    if result.outcome in ("ran", "blocked"):
+        logger.info(
+            "scheduler tick",
+            extra={"outcome": result.outcome, "status": result.status, "run": str(result.run_id)},
+        )
+
+
+async def run_scheduled_task(ctx: dict[str, Any], run_id: str) -> None:
+    """Manual run requested from the desktop app (a queued job_runs row)."""
+    await scheduler.execute(
+        ctx["db"].sessionmaker,
+        _settings,
+        _sync_runner(ctx),
+        trigger=RunTrigger.MANUAL,
+        worker_id=ctx["worker_id"],
+        queued_run_id=uuid.UUID(run_id),
+    )
 
 
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [
         func(process_import_task, name=PROCESS_IMPORT),
         func(train_model_task, name=TRAIN_MODEL, max_tries=TRAINING_MAX_DEFERRALS),
+        func(run_scheduled_task, name=RUN_SCHEDULED, max_tries=1, timeout=6 * 3600),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_pending, minute=set(range(0, 60, 2)), run_at_startup=True),
         cron(mark_expired_files, hour={3}, minute={15}),
         cron(prune_job_events, hour={3}, minute={45}),
         cron(
-            sync_eduexport,
-            hour=set(range(0, 24, _settings.eduexport_interval_hours)),
-            minute={30},
+            scheduler_tick,
+            minute=set(range(0, 60, 10)),
+            run_at_startup=True,
             unique=True,
             timeout=6 * 3600,
         ),

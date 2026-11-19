@@ -354,3 +354,33 @@ Implemented:
 
 Deviation from §9: `SYNC_SCHEDULER_LOCK` is not added yet (unused until Phase 2).
 Known limit: `/status` does not check the object store; host disk/CPU come from Electron (Phase 3+).
+
+## 11. Phase 2 status (2026-11-20, same branch)
+
+Implemented (`modules/scheduler/service.py`):
+
+- `tick` (worker cron every 10 min + at startup, `unique`, 6 h timeout) replaces the
+  wall-clock `sync_eduexport` cron. Order: scheduler advisory lock (`SCHEDULER_LOCK`) →
+  stale-run recovery → enabled / paused / due check → backup running? (`deferred`) → gate →
+  tracked run → schedule update. Outcomes: `locked|disabled|paused|not_due|deferred|blocked|busy|ran`.
+- Due time is persisted: success sets `next_run_at = finish + interval_hours` (default 48);
+  failure backs off 30 min → 2 h → 6 h without moving `last_success_at`; a blocked scheduled
+  attempt is recorded and re-checked after one interval. One catch-up run after downtime,
+  not one per missed interval.
+- Gate (`evaluate_gate`, before any network call): source configured, valid, present, active;
+  synthetic or `EI_EDUEXPORT_REAL_DATA_APPROVED`; active contracts for every record dataset.
+  Reasons are machine-readable (`source_not_configured`, `real_data_not_approved`,
+  `no_active_contract:<dataset>`, …). The engine keeps its own checks.
+- Settings changes (`update_settings`) touch only the schedule row; cursors and
+  `last_success_at` are never modified. Interval change recomputes `next_run_at` from the
+  last success.
+- Manual run: API creates a `queued` run (unique per kind) and enqueues `run_scheduled`; the
+  worker claims it (`queued → running`), applies the same gate, and records the result. Queued
+  runs never picked up are recovered as `interrupted` after 15 min.
+- API: `GET /api/v1/desktop/scheduler` (platform admin; state + gate),
+  `PATCH /api/v1/desktop/scheduler/{kind}` and `POST /api/v1/desktop/scheduler/{kind}/run`
+  (super admin, audited; blocked → 409 `sync_blocked`, duplicate → 409 `job_already_running`).
+- `EI_EDUEXPORT_INTERVAL_HOURS` is no longer used (kept so existing `.env` files validate).
+
+Timezone: all times are stored and returned in UTC; the desktop UI renders Windows local time.
+Tests: `tests/test_scheduler.py` (synthetic source, fake runner, no network).

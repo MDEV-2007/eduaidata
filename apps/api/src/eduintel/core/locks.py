@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 BACKUP_LOCK = 0x45494B42  # "EIKB"
 
@@ -36,3 +36,22 @@ async def backup_running(session: AsyncSession) -> bool:
     if got:
         await session.scalar(text("SELECT pg_advisory_unlock(:k)"), {"k": BACKUP_LOCK})
     return not got
+
+
+SCHEDULER_LOCK = 0x45495343  # "EISC": one scheduler tick at a time across worker processes
+
+
+@asynccontextmanager
+async def try_lock(sessionmaker: async_sessionmaker[AsyncSession], key: int) -> AsyncIterator[bool]:
+    """Non-blocking session-level advisory lock held for the block; yields whether it was won.
+
+    The lock lives on the session's connection, so it is released if the process dies.
+    """
+    async with sessionmaker() as session:
+        got = bool(await session.scalar(text("SELECT pg_try_advisory_lock(:k)"), {"k": key}))
+        try:
+            yield got
+        finally:
+            if got:
+                await session.scalar(text("SELECT pg_advisory_unlock(:k)"), {"k": key})
+            await session.commit()

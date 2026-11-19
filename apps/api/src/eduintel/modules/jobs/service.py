@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from eduintel.core.errors import ConflictError
 from eduintel.core.logging import redact, redact_text
 from eduintel.modules.jobs.models import (
+    ACTIVE_STATUSES,
     JobEvent,
     JobRun,
     RunStatus,
@@ -132,6 +133,58 @@ async def start_run(
     return run.id
 
 
+async def queue_run(
+    sessionmaker: Sessionmaker,
+    kind: str,
+    trigger: RunTrigger,
+    *,
+    requested_by: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Create a ``queued`` run for a worker to claim. Raises ``JobAlreadyRunningError``."""
+    run = JobRun(
+        id=uuid.uuid4(),
+        kind=kind,
+        trigger=trigger.value,
+        status=RunStatus.QUEUED.value,
+        requested_by=requested_by,
+        attempt=1,
+        result={},
+    )
+    async with sessionmaker() as session:
+        session.add(run)
+        try:
+            await session.commit()
+        except IntegrityError as exc:
+            await session.rollback()
+            raise JobAlreadyRunningError(f"A {kind} run is already active") from exc
+    await record_event(
+        sessionmaker, "info", kind, "run.queued", run_id=run.id, details={"trigger": trigger.value}
+    )
+    return run.id
+
+
+async def claim_run(sessionmaker: Sessionmaker, run_id: uuid.UUID, worker_id: str | None) -> bool:
+    """Move a queued run to running. False if it is no longer queued (e.g. recovered)."""
+    now = _now()
+    async with sessionmaker() as session:
+        claimed = await session.scalar(
+            update(JobRun)
+            .where(JobRun.id == run_id, JobRun.status == RunStatus.QUEUED.value)
+            .values(
+                status=RunStatus.RUNNING.value,
+                worker_id=worker_id,
+                started_at=now,
+                heartbeat_at=now,
+            )
+            .returning(JobRun.kind)
+        )
+        await session.commit()
+    if claimed is None:
+        return False
+    await record_event(sessionmaker, "info", claimed, "run.started", run_id=run_id)
+    return True
+
+
 async def finish_run(
     sessionmaker: Sessionmaker,
     run_id: uuid.UUID,
@@ -152,7 +205,7 @@ async def finish_run(
     async with sessionmaker() as session:
         updated = await session.execute(
             update(JobRun)
-            .where(JobRun.id == run_id, JobRun.status == RunStatus.RUNNING.value)
+            .where(JobRun.id == run_id, JobRun.status.in_(ACTIVE_STATUSES))
             .values(**values)
             .returning(JobRun.kind)
         )
@@ -189,7 +242,7 @@ async def _interrupt(sessionmaker: Sessionmaker, condition: Any, reason: str) ->
         rows = (
             await session.execute(
                 update(JobRun)
-                .where(JobRun.status == RunStatus.RUNNING.value, condition)
+                .where(JobRun.status.in_(ACTIVE_STATUSES), condition)
                 .values(
                     status=RunStatus.INTERRUPTED.value,
                     finished_at=_now(),
@@ -215,12 +268,13 @@ async def _interrupt(sessionmaker: Sessionmaker, condition: Any, reason: str) ->
 async def recover_stale_runs(
     sessionmaker: Sessionmaker, stale_after: timedelta = RUN_STALE_AFTER
 ) -> int:
-    """Mark runs whose heartbeat stopped (worker killed, PC powered off) as interrupted."""
+    """Mark runs whose heartbeat stopped (worker killed, PC powered off) or that were never
+    picked up from the queue as interrupted."""
     cutoff = _now() - stale_after
     return await _interrupt(
         sessionmaker,
         func.coalesce(JobRun.heartbeat_at, JobRun.started_at, JobRun.created_at) < cutoff,
-        "no heartbeat; worker stopped while the run was active",
+        "no heartbeat; worker stopped or never picked up the run",
     )
 
 
@@ -239,14 +293,16 @@ async def tracked_run(
     *,
     worker_id: str | None = None,
     requested_by: uuid.UUID | None = None,
+    claimed_run_id: uuid.UUID | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Run a block as a recorded job. The yielded dict becomes the run's ``result``.
 
     Success -> ``succeeded``; exception -> ``failed`` (re-raised); cancellation (worker
     shutdown) -> ``interrupted`` (re-raised). A heartbeat keeps the run from being
-    recovered as stale while it is alive.
+    recovered as stale while it is alive. ``claimed_run_id`` tracks a run the caller has
+    already moved to running (``claim_run``) instead of creating one.
     """
-    run_id = await start_run(
+    run_id = claimed_run_id or await start_run(
         sessionmaker, kind, trigger, worker_id=worker_id, requested_by=requested_by
     )
     result: dict[str, Any] = {"run_id": str(run_id)}
