@@ -45,11 +45,43 @@ in transaction order, so no change is skipped when transactions commit out of or
 (`ILMILDIZI_EDUEXPORT_CONTRACT.md` §10). A source reporting an older change feed, or
 change-feed state stored from one, is refused with a `source` error and nothing is pulled.
 
-If the source answers HTTP 409 `cursor_ahead`, its database was restored into a new
-cluster and transaction ids restarted. The run fails with a `source` error and keeps every
-cursor; an operator resets the source's sync state (all `*:changes`, `invalidations` and
-`_change_feed` rows) so the next run takes a new head and re-snapshots. Re-imported rows
-replace older ones in silver (ReplacingMergeTree); nothing is merged or lost.
+### Upgrading a source to the change feed
+
+A source first synced without a change feed (eduexport 1.1.0) and later upgraded: the
+first feed run takes the head and rewinds the snapshot cursors, so the snapshot re-reads
+every record (stamped with the head revision). Corrections made before the upgrade are
+therefore not lost. A source that reports a contract version with no active contract here
+(e.g. 1.5.0 before its contract is approved) fails the run with a `source` error; nothing
+is imported and no cursor moves until the contract is approved.
+
+### Reset after a source database restore (HTTP 409 `cursor_ahead`)
+
+When IlmIldizi's PostgreSQL is restored from a dump or moved to a new cluster, its
+transaction ids restart and every stored change-feed cursor is ahead of the database. The
+source answers 409 `cursor_ahead`; the run fails with a `source` error and keeps every
+cursor (nothing is skipped silently). Also reset after any restore even if no 409 appears:
+a new cluster that has already reached the old transaction ids would not be detected.
+
+1. Stop scheduled syncs for the source (sync worker / cron) and let a running sync finish.
+2. Confirm on the IlmIldizi side that the restore is complete and the application writes
+   again (new attempts appear); note the time.
+3. Back up EduIntelligence first (`eduintel backup run`).
+4. Reset the source (refused while an import of it is pending; written to the audit log):
+
+   ```
+   eduintel sync reset --source <id> --confirm-source <id> --reason "IlmIldizi restored <date>"
+   ```
+
+5. Run `eduintel sync run` once and check the result: no `source` error, the snapshot
+   record counts equal the source counts, `_change_feed` state exists with the new head.
+6. Verify silver: `SELECT count() FROM ei_silver.assessment_attempts FINAL WHERE
+   source_id = '<id>'` is not lower than before the reset (re-imported
+   rows replace older ones: ReplacingMergeTree, revisions stamped with the new head).
+7. Rebuild gold for the organization and re-enable scheduled syncs.
+
+Rows that existed only in the old database after the dump was taken (lost by the restore
+itself) remain in EduIntelligence until a deletion or invalidation for them arrives; list
+them by comparing attempt keys with the source if the restore lost data.
 
 When the source offers `change_head`, the engine:
 

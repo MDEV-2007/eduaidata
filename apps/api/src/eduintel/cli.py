@@ -171,7 +171,10 @@ async def _sync_command(args: argparse.Namespace) -> int:
 
     from eduintel.modules.ingestion.pipeline import PipelineDeps  # noqa: PLC0415
     from eduintel.modules.sync.client import EduExportClient  # noqa: PLC0415
-    from eduintel.modules.sync.engine import sync_source  # noqa: PLC0415
+    from eduintel.modules.sync.engine import (  # noqa: PLC0415
+        reset_source_sync,
+        sync_source,
+    )
     from eduintel.modules.sync.runner import run_configured  # noqa: PLC0415
     from eduintel.modules.sync.simulator import EduExportSimulator  # noqa: PLC0415
     from eduintel.modules.warehouse.gold import get_async_client  # noqa: PLC0415
@@ -187,6 +190,13 @@ async def _sync_command(args: argparse.Namespace) -> int:
     try:
         if args.sync_cmd == "run":
             print(json.dumps(await run_configured(deps), indent=2, default=str))
+            return 0
+        if args.sync_cmd == "reset":
+            if args.source != args.confirm_source:
+                print("--confirm-source must repeat --source exactly", file=sys.stderr)
+                return 2
+            removed = await reset_source_sync(deps, uuid.UUID(args.source), args.reason)
+            print(f"Removed {removed} sync states; the next run re-snapshots this source.")
             return 0
         with tempfile.TemporaryDirectory(prefix="ei-sim-") as tmp:
             sim = EduExportSimulator(
@@ -317,6 +327,12 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     sync = sub.add_parser("sync", help="Pull sync: run (configured source) | demo (simulator)")
     ssub = sync.add_subparsers(dest="sync_cmd", required=True)
     ssub.add_parser("run")
+    reset = ssub.add_parser(
+        "reset", help="Forget a source's cursors: next run re-snapshots (after a source restore)"
+    )
+    reset.add_argument("--source", required=True, help="data source id")
+    reset.add_argument("--confirm-source", required=True, help="the same id again")
+    reset.add_argument("--reason", required=True, help="why (written to the audit log)")
     demo = ssub.add_parser("demo", help="Pull a SYNTHETIC source from the built-in simulator")
     demo.add_argument("--source", required=True, help="id of a synthetic data source")
     demo.add_argument("--seed", type=int, default=7)

@@ -22,6 +22,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from eduintel.core.errors import AppError
 from eduintel.modules.audit.service import ActorType, AuditContext, Outcome, record
 from eduintel.modules.data_sources import service as sources
 from eduintel.modules.data_sources.models import (
@@ -356,8 +357,23 @@ async def _feed(
         "snapshot_done": False,
         "contract": page.contract_version,
     }
+    await _restart_snapshot(deps, source)
     await _save_feed(deps, source, feed)
     return feed
+
+
+async def _restart_snapshot(deps: PipelineDeps, source: DataSource) -> None:
+    """A new change feed starts at the head, so every change made before it - including
+    corrections to records an earlier sync without a feed already imported - must come
+    from the snapshot. Rewind the snapshot cursors so it re-reads every record; rows are
+    stamped with the head revision and replace the older imports in silver."""
+    async with deps.sessionmaker() as session:
+        for name in RECORD_DATASETS:
+            state = await _state(session, source.id, name)
+            if state.pending_job_id is not None:
+                raise SyncError(f"{name}: an import is still pending; retry the sync later")
+            state.cursor = None
+        await session.commit()
 
 
 async def _save_feed(deps: PipelineDeps, source: DataSource, feed: dict[str, Any]) -> None:
@@ -500,7 +516,10 @@ async def sync_source(
             if not failed:
                 results.append(await _sync_invalidations(deps, client, source, page_size))
         results.append(await _sync_deletions(deps, client, source, page_size))
-    except (EduExportError, SyncError) as exc:
+    except (EduExportError, SyncError, AppError) as exc:
+        # AppError: the source reports a contract version with no active contract here
+        # (e.g. it upgraded before the new contract was approved). Nothing was imported
+        # and no cursor moved; the run is recorded as failed instead of crashing.
         failed = True
         results.append(DatasetResult("source", error=str(exc)[:500]))
 
@@ -530,3 +549,36 @@ async def sync_source(
         )
         await session.commit()
     return results
+
+
+async def reset_source_sync(deps: PipelineDeps, source_id: uuid.UUID, reason: str) -> int:
+    """Forget every cursor of one source so the next sync takes a new change head and
+    re-reads the full snapshot (after the source database was restored or replaced, see
+    docs/SYNC_ENGINE.md). Nothing in the warehouse is deleted: re-imported rows replace
+    the older ones (ReplacingMergeTree). Refused while an import of this source is pending.
+    Returns the number of sync states removed."""
+    if not reason.strip():
+        raise SyncError("a reason is required")
+    async with deps.sessionmaker() as session:
+        source = await session.get(DataSource, source_id)
+        if source is None:
+            raise SyncError("data source not found")
+        states = list(
+            await session.scalars(select(SyncState).where(SyncState.source_id == source_id))
+        )
+        pending = [s.dataset for s in states if s.pending_job_id is not None]
+        if pending:
+            raise SyncError(f"imports still pending for {', '.join(pending)}; retry later")
+        for state in states:
+            await session.delete(state)
+        record(
+            session,
+            SYSTEM,
+            action="sync.reset",
+            organization_id=source.organization_id,
+            resource_type="data_source",
+            resource_id=source.id,
+            metadata={"states": len(states), "reason": reason[:200]},
+        )
+        await session.commit()
+    return len(states)

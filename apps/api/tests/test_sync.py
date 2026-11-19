@@ -13,7 +13,7 @@ from sqlalchemy import select
 from eduintel.modules.ingestion.models import ImportJob
 from eduintel.modules.ingestion.pipeline import PipelineDeps
 from eduintel.modules.sync.client import EduExportClient, EduExportError, canonical_query, signature
-from eduintel.modules.sync.engine import SyncError, sync_source
+from eduintel.modules.sync.engine import SyncError, reset_source_sync, sync_source
 from eduintel.modules.sync.models import SyncState
 from eduintel.modules.sync.simulator import EduExportSimulator
 
@@ -394,3 +394,143 @@ async def test_change_feed_older_than_1_4_is_refused(
     results = _by(await sync_source(deps, _client(sim), platform.source))
     assert "1.4.0" in (results["source"].error or "")
     assert "assessment_attempts" not in results  # nothing pulled from an unsafe feed
+
+
+# --------------------------------------------------------------------------- contract transitions
+
+
+async def _activate(platform: Platform, documents: list[str]) -> None:
+    for document in documents:
+        contract = await _contract(platform.admin, str(platform.source), document)
+        approved = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
+        assert approved.status_code == 200, approved.text
+
+
+async def _score(deps: PipelineDeps, source: uuid.UUID, key: str) -> list[Any]:
+    return await _silver(
+        deps,
+        "SELECT normalized_score FROM ei_silver.assessment_attempts FINAL "
+        "WHERE source_id = {s:UUID} AND attempt_id = {a:UUID}",
+        source,
+        a=uuid.uuid5(source, key),
+    )
+
+
+async def test_upgrade_from_legacy_cursors_to_change_feed_resnapshots(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    """A source synced without a change feed (eduexport 1.1.0) that is upgraded to 1.4.0:
+    corrections made before the first feed run are not in the change log the consumer
+    follows (it starts at the head), so the first feed run must re-read everything."""
+    sim = EduExportSimulator(tmp_path, key_id=KEY, secret=SECRET, learners=20, months=1)
+    client = _client(sim)
+    first = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in first.values()), first
+
+    key = sim.data["assessment_attempts"][0]["attempt_key"]
+    for row in sim.data["assessment_attempts"]:  # corrected at the source before the upgrade
+        if row["attempt_key"] == key:
+            row["normalized_score"] = 77.0
+    sim.change_feed, sim.contract_version = True, "1.4.0"
+    await _activate(
+        platform, [_with_revision(ATTEMPTS_YAML, "1.4.0"), _with_revision(RESPONSES_YAML, "1.4.0")]
+    )
+    upgraded = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in upgraded.values()), upgraded
+    assert upgraded["assessment_attempts"].records == len(sim.data["assessment_attempts"])
+    assert await _score(deps, platform.source, key) == [(77.0,)]
+
+
+async def test_upgrade_1_4_to_1_5_waits_for_the_new_contract(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    """The source moves to 1.5.0 before its contract is approved here: nothing is
+    imported and no cursor moves; after approval the change is applied, none is lost."""
+    await _activate(
+        platform, [_with_revision(ATTEMPTS_YAML, "1.4.0"), _with_revision(RESPONSES_YAML, "1.4.0")]
+    )
+    sim = EduExportSimulator(
+        tmp_path, key_id=KEY, secret=SECRET, learners=20, months=1, change_feed=True
+    )
+    client = _client(sim)
+    first = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in first.values()), first
+
+    key = sim.data["assessment_attempts"][1]["attempt_key"]
+    sim.contract_version = "1.5.0"
+    sim.revise_attempt(key, normalized_score=55.0)
+    before = {
+        s: (st.cursor, st.records_synced)
+        for s, st in (await _states(deps, platform.source)).items()
+    }
+    blocked = _by(await sync_source(deps, client, platform.source))
+    assert any(r.error for r in blocked.values()), blocked  # unknown contract 1.5.0
+    after = {
+        s: (st.cursor, st.records_synced)
+        for s, st in (await _states(deps, platform.source)).items()
+    }
+    assert after["assessment_attempts:changes"] == before["assessment_attempts:changes"]
+
+    await _activate(
+        platform, [_with_revision(ATTEMPTS_YAML, "1.5.0"), _with_revision(RESPONSES_YAML, "1.5.0")]
+    )
+    resumed = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in resumed.values()), resumed
+    assert await _score(deps, platform.source, key) == [(55.0,)]
+
+
+@pytest.mark.parametrize("old", ["1.2.0", "1.3.0"])
+async def test_every_pre_1_4_change_feed_is_refused(
+    old: str, platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    await _activate(
+        platform, [_with_revision(ATTEMPTS_YAML, old), _with_revision(RESPONSES_YAML, old)]
+    )
+    sim = EduExportSimulator(
+        tmp_path,
+        key_id=KEY,
+        secret=SECRET,
+        learners=10,
+        months=1,
+        change_feed=True,
+        feed_version=old,
+    )
+    results = _by(await sync_source(deps, _client(sim), platform.source))
+    assert "1.4.0" in (results["source"].error or "")
+    assert set(results) == {"labels", "source"}  # no record dataset touched
+
+
+async def test_reset_after_source_restore_resnapshots_without_duplicates(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    """Procedure for HTTP 409 cursor_ahead (source restored into a new cluster): reset the
+    source's sync state; the next run re-reads everything and silver has no duplicates."""
+    await _activate(
+        platform, [_with_revision(ATTEMPTS_YAML, "1.4.0"), _with_revision(RESPONSES_YAML, "1.4.0")]
+    )
+    sim = EduExportSimulator(
+        tmp_path, key_id=KEY, secret=SECRET, learners=15, months=1, change_feed=True
+    )
+    client = _client(sim)
+    first = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in first.values()), first
+
+    async def counts() -> list[Any]:
+        return await _silver(
+            deps,
+            "SELECT (SELECT count() FROM ei_silver.assessment_attempts FINAL "
+            "WHERE source_id = {s:UUID}), (SELECT count() FROM ei_silver.question_responses "
+            "FINAL WHERE source_id = {s:UUID})",
+            platform.source,
+        )
+
+    before = await counts()
+    with pytest.raises(SyncError, match="reason"):
+        await reset_source_sync(deps, platform.source, " ")
+    removed = await reset_source_sync(deps, platform.source, "source restored (test)")
+    assert removed >= 5
+    assert await _states(deps, platform.source) == {}
+    again = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in again.values()), again
+    assert again["assessment_attempts"].records == len(sim.data["assessment_attempts"])
+    assert await counts() == before  # replaced, not duplicated
