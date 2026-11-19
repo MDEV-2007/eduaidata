@@ -1,0 +1,356 @@
+# EduIntelligence Desktop — Architecture (Phase 0)
+
+Status: proposal, 2026-11-20. Based on repository state `main` @ `e0b4554`.
+Scope: turn the existing local Docker Compose platform into a Windows desktop application
+(Electron + Next.js) with an independent background worker and a persistent two-day
+synchronization schedule. No production data is synchronized; approval gates stay closed.
+
+Related documents (not repeated here): `ARCHITECTURE.md`, `SYNC_ENGINE.md`,
+`ML_STRATEGY.md`, `BACKUP_STRATEGY.md`, `DATA_GOVERNANCE.md`, `SECURITY.md`, ADR 0009–0012.
+
+---
+
+## 1. Current architecture (as found)
+
+### 1.1 Runtime
+
+Everything runs as Docker Compose services on Windows 11 (Docker Desktop / WSL2):
+
+| Service | Role | Notes |
+|---|---|---|
+| `postgres` 16 | operational DB (identity, sources, contracts, jobs, sync cursors, ML registry) | dev port `127.0.0.1:5442` |
+| `clickhouse` 24.8 | warehouse (bronze/silver/gold, `ei_gold.*`) | dev port `127.0.0.1:8124`; **no native Windows build** |
+| `redis` 7 | arq job queue (IDs only; PG holds job state, ADR 0010) | no persistence |
+| `objectstore` SeaweedFS | S3: raw uploads, model artifacts (ADR 0011) | `EI_OBJECT_STORE=local` also supported |
+| `migrate` | `alembic upgrade head && eduintel migrate-clickhouse` | one-shot |
+| `api` | FastAPI (`eduintel.main:create_app`), `/health`, `/ready`, `/api/v1/*` | cookie JWT auth, RBAC, MFA |
+| `worker` | `arq eduintel.worker.WorkerSettings` | imports, training, crons |
+| `backup` | `eduintel backup scheduler` (catch-up loop, 15 min) | SQLite registry, Telegram archival |
+| `dashboard` | Next.js 16 `output: "standalone"` (`next start`) | |
+| `nginx` | front door, `${HTTP_PORT:-8080}:80` | **binds all interfaces** (see §6) |
+| `prometheus`, `grafana` | metrics | bound to `127.0.0.1` |
+
+All app services use `restart: unless-stopped`.
+
+### 1.2 Python backend (`apps/api`)
+
+- Python 3.12 (`>=3.12,<3.13`), **uv** (`uv.lock`), hatchling, package `eduintel`.
+- Framework: FastAPI + SQLAlchemy 2 async (asyncpg) + Alembic (8 migrations, last `0008_sync_states`),
+  clickhouse-connect, polars, numpy/scipy/scikit-learn/joblib, arq, minio, cryptography, zstandard.
+- Entrypoints: `eduintel.main:create_app` (API), `eduintel.worker.WorkerSettings` (arq),
+  `eduintel.cli:main` (CLI: `migrate-clickhouse`, `create-superadmin`, `backup …` incl. `scheduler`,
+  `sync run|reset|demo`, `generate-synthetic`, `metrics-doc`, artifact backup/restore).
+- Quality gates (CI `ci.yml`): ruff, mypy strict, import-linter (core ↛ modules), pytest
+  (27 test modules, ClickHouse-marked tests), pip-audit, gitleaks, npm lint/build/tsc/audit, docker builds.
+
+### 1.3 Synchronization (reuse as-is)
+
+- `modules/sync/engine.py::sync_source` — pull engine over the eduexport contract; checkpointed:
+  `SyncState.cursor` advances only after the batch imported successfully (`pending_cursor`,
+  `pending_job_id`); change feed requires contract ≥ 1.4.0; unknown contract = source error;
+  deletions/invalidations; `reset_source_sync` (explicit, CLI only).
+- Gates already enforced in code: refuses non-synthetic sources unless
+  `EI_EDUEXPORT_REAL_DATA_APPROVED=true`; refuses unless every record dataset has an **active**
+  data contract (a real source's contract cannot activate while `legal_basis` is pending).
+- `modules/sync/runner.py::run_configured` — wires `EI_EDUEXPORT_*` settings to the engine.
+- `modules/sync/simulator.py` — synthetic eduexport source (`eduintel sync demo`).
+- Scheduling today: arq `cron(sync_eduexport, hour=range(0,24,interval_hours), minute=30, unique=True)`.
+  This is **wall-clock**: a run missed while the PC is off is not recovered, there is no
+  persisted "next run", no run history, and failures are only logged.
+
+### 1.4 Persistent state that already exists
+
+| State | Store |
+|---|---|
+| Sync cursors, `last_run_at`, `last_success_at`, `last_error`, `records_synced` per (source, dataset) | PG `sync_states` |
+| Import jobs (status, timings, reject counts, lineage) | PG `import_jobs` |
+| ML model versions (training/approval/deployment status, metrics, artifact key + sha256) | PG `model_versions` (+ item calibrations) |
+| Backups (kind, status, verification, archival) | SQLite registry in backup volume + `status.json` |
+| Cross-process coordination | PG advisory locks (`core/locks.py`, `BACKUP_LOCK`) |
+
+Missing: generic job-run history (sync/scheduled jobs), scheduler state (enabled, interval,
+next run), worker heartbeat, a queryable event log for the UI.
+
+### 1.5 ML and analytics (reuse as-is)
+
+- ML tasks (`ModelTask`): `performance_prediction` (scikit-learn pipeline, joblib artifact) and
+  `question_calibration` (Rasch 1PL, MML/EM, `modules/ml/irt.py`). Training runs in the worker
+  (`train_model_task`), deferred while a backup holds `BACKUP_LOCK`. Artifacts live in the object
+  store and are loaded **per request** with checksum verification — already on-demand, nothing is
+  loaded at startup. Human review → deploy workflow exists.
+- Analytics: `modules/analytics` (ClickHouse gold metrics, min cell size), `modules/semantic`
+  (metric registry), `modules/assistant` (deterministic, no LLM), `modules/research` (`stats.py`,
+  workspaces, exports), ingestion validation/reject ratios (data quality), operations/storage.
+
+### 1.6 Logging and errors
+
+- `core/logging.py`: JSON logs with redaction (secret keys, bearer tokens, emails, phones).
+- `core/errors.py`: typed `AppError` hierarchy → JSON error envelope `{error:{code,message}}`.
+- Sentry optional, Prometheus metrics (`/metrics`, worker `:9101`).
+
+### 1.7 Frontend (`apps/dashboard`)
+
+- Next.js 16.4 App Router, React 19, TanStack Query, ECharts, Tailwind 4. 29/32 `.tsx` files are
+  client components; no `cookies()`, `headers()`, server actions or API routes.
+- Server-dependent config: `output: "standalone"`, `rewrites` (`/api/*` → API, dev only),
+  `headers()` (CSP etc.), `cacheComponents`.
+- Dynamic segments read via `useParams` (`imports/[id]`, `ml/[id]`, `research/[id]`,
+  `analytics/subjects/[id]`).
+- Auth: httpOnly SameSite=Strict cookies, same-origin fetch to `/api/v1/*`, refresh on 401.
+- Existing pages already cover: analytics (subjects/topics/questions/assessments/assistant),
+  imports, datasets, sources, ML (list/detail), research, audit, users, organizations, API keys,
+  operations/storage.
+
+### 1.8 Environment on this machine (observed 2026-11-20)
+
+Python 3.12.10, Node 24.16, npm 12, Docker 29.5 (engine returned HTTP 500 at inspection time —
+Docker Desktop not healthy), `uv` not on Git Bash PATH. Docker disk image on `D:`.
+
+---
+
+## 2. Conflicts with the requested architecture
+
+| # | Request | Finding | Resolution |
+|---|---|---|---|
+| C1 | Python worker as a native Windows executable (PyInstaller / embedded Python) | Worker depends on Redis (arq), PG `pg_dump`/`psql` binaries (backup), SeaweedFS/S3, ClickHouse. **ClickHouse has no native Windows server**; Redis has no supported Windows build. A native worker would still need Docker/WSL for the data plane. | Keep the worker **as the existing container image**. "Packaged runtime" = the pinned Docker images + Compose project. No PyInstaller. |
+| C2 | Task Scheduler starts the worker | Worker lifetime is owned by Docker (`restart: unless-stopped`). | Task Scheduler runs a small, fixed-function **stack launcher** at logon/wake that ensures Docker Desktop is up and runs `docker compose up -d` for the EI project only. |
+| C3 | Electron renders local assets, no Next.js server | Dashboard uses `standalone`, `rewrites`, `headers()`, and 4 dynamic `[id]` routes. | Add a second build target (`EI_DESKTOP_EXPORT=1` → `output: "export"`, no rewrites/headers). Move the 4 `[id]` pages to `?id=` query routes (shared component, old routes kept for the web build). CSP/headers move to Electron. No feature removed. |
+| C4 | New IPC / localhost API for Electron↔worker | A complete authenticated localhost API already exists (cookie JWT, RBAC, MFA, audit, typed errors). | Reuse it. Add only `/api/v1/desktop/*` endpoints. Electron main is a same-origin proxy; renderer never sees secrets. |
+| C5 | Two-day schedule with missed-run recovery | arq cron is wall-clock (§1.3). | Replace the sync cron with a **catch-up tick** (pattern already proven in `backup/scheduler.py`) driven by persisted PG state. |
+| C6 | Installer must not require dev environments | Docker Desktop is a runtime prerequisite (not a dev tool), but it is large and licensed (free for personal/small business). | Installer checks/guides Docker Desktop + WSL2; documents licensing. Bundling a private WSL distro is a possible later replacement, out of scope now. |
+
+---
+
+## 3. Proposed architecture
+
+```
+ Windows logon / resume
+        │  Task Scheduler: "EduIntelligence Stack" (user, at logon + on event 1 resume)
+        ▼
+ EduIntelligence.exe --ensure-stack   (headless, exits)
+        │  execFile docker [fixed args]  — wait for Docker engine (bounded), compose up -d
+        ▼
+ ┌────────────────────── Docker Compose project "eduintel" ───────────────────────┐
+ │ postgres  clickhouse  redis  objectstore  migrate                              │
+ │ api (FastAPI, 127.0.0.1 only)                                                   │
+ │ worker (arq) ── import/train functions                                          │
+ │            └── NEW scheduler_tick cron (every 10 min, run_at_startup)           │
+ │                 PG advisory lock SYNC_SCHEDULER_LOCK → due? → gate? → sync_source│
+ │ backup (unchanged)                                                              │
+ └─────────────────────────────────────────────────────────────────────────────────┘
+        ▲  http://127.0.0.1:<HTTP_PORT>/api/v1/*   (same API the web dashboard uses)
+        │
+ Electron main (EduIntelligence.exe)
+   • local loopback server 127.0.0.1:<random>: serves static export + reverse-proxies /api
+   • CSP + navigation lock, tray, window lifecycle, settings (electron-store-free JSON in %APPDATA%)
+   • allowlisted IPC: stack status/start/stop (fixed docker verbs), open logs folder, app info
+        ▲ contextBridge (window.eiDesktop, minimal)
+ Renderer (Next.js static export, existing pages + new desktop pages)
+```
+
+Closing the window hides to tray (configurable). Quitting the UI never stops containers.
+"Stop worker" / "Stop stack" are explicit tray/Settings actions with confirmation.
+
+### 3.1 Components to reuse
+
+`sync_source`, `run_configured`, simulator, `SyncState` cursors; ingestion pipeline and
+`import_jobs`; ML service/training/registry; analytics/semantic/assistant/research modules;
+`core/logging` redaction; `core/errors`; advisory-lock helpers; backup scheduler and status;
+auth/RBAC/MFA/audit; existing dashboard pages and API client (`lib/api.ts`).
+
+### 3.2 Components to add
+
+| Component | Location | Purpose |
+|---|---|---|
+| Alembic `0009_desktop_jobs` | `apps/api/migrations` | `job_runs`, `job_events`, `scheduler_state`, `worker_heartbeats` (additive only) |
+| `modules/jobs` | `apps/api/src/eduintel/modules/jobs` | job-run recording, interrupted-run recovery, event log |
+| `modules/scheduler` | `…/modules/scheduler` | due calculation, gate evaluation, tick |
+| `modules/desktop` router | `…/modules/desktop` | status, gate, scheduler settings, job history, events, system info |
+| Worker hooks | `worker.py` | heartbeat, startup recovery, `scheduler_tick` cron, manual run function |
+| Desktop app | `apps/desktop` (new) | Electron main/preload, launcher, tray, electron-builder config |
+| Desktop pages | `apps/dashboard/src/app/(desktop)` | Overview, Data Center, Sync, ML Studio, System, Logs, Settings |
+| Compose override | `docker-compose.desktop.yml` | loopback-only nginx port, resource limits, no grafana/prometheus by default |
+
+### 3.3 New tables (minimum)
+
+- `scheduler_state` (one row per job kind, e.g. `eduexport_sync`): `enabled`, `paused`,
+  `interval_hours` (default 48, 1–168), `last_success_at`, `next_run_at`, `last_run_id`,
+  `consecutive_failures`, `updated_by`, `updated_at`.
+- `job_runs`: `id`, `kind`, `trigger` (`schedule|manual|recovery`), `status`
+  (`queued|running|succeeded|failed|skipped|blocked|interrupted`), `requested_by`, `started_at`,
+  `finished_at`, `attempt`, `error_code`, `error_message` (redacted, ≤500), `result` JSONB,
+  `heartbeat_at`. Partial unique index: one `running|queued` row per `kind` → duplicate prevention
+  even across worker restarts.
+- `job_events`: `id`, `run_id` nullable, `ts`, `level`, `component`, `event`, `details` JSONB
+  (redacted, bounded). Retention prune by worker cron (default 30 days).
+- `worker_heartbeats`: `worker_id`, `hostname`, `version`, `started_at`, `last_seen_at`,
+  `active_jobs`.
+
+No changes to attempt, answer, score or question data; `sync_states` is read, never rewritten
+by the scheduler.
+
+### 3.4 Scheduler semantics
+
+- `next_run_at = last_success_at + interval` (first run: `now` only if enabled; it is **disabled
+  by default**). Stored in UTC, rendered in Windows local time by the UI.
+- Tick (every 10 min + at worker startup): take `pg_try_advisory_lock(SYNC_SCHEDULER_LOCK)`;
+  mark stale `running` runs (heartbeat older than 15 min) `interrupted`; if enabled, not paused,
+  `now ≥ next_run_at`, no backup running → evaluate gate → create run → `run_configured`.
+- Gate (evaluated before any network call; result recorded as `blocked` with reasons):
+  source configured; source active; synthetic **or** `EI_EDUEXPORT_REAL_DATA_APPROVED`;
+  all record datasets have active contracts. The engine re-checks these itself (defense in depth).
+- Failure: run `failed`, `next_run_at = now + backoff` (30 min → 2 h → 6 h, cap; `last_success_at`
+  unchanged); cursors are untouched because the engine only commits after successful import.
+- Changing the interval recomputes `next_run_at` from `last_success_at`; it never touches cursors.
+- Manual run: same path with `trigger=manual`, same gate, same lock.
+- Old `sync_eduexport` cron is removed (replaced, not duplicated).
+
+### 3.5 Electron security
+
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`.
+- Renderer origin: `http://127.0.0.1:<random port>` served by main; only static files from the
+  packaged `out/` directory plus a reverse proxy for `/api/*` to the loopback API. Same-origin
+  keeps the existing SameSite=Strict cookie model; `127.0.0.1` is a secure context.
+- CSP set by the loopback server (same policy as `next.config.ts`; `'unsafe-inline'` scripts
+  required by Next bootstrap — documented risk).
+- `will-navigate` / `setWindowOpenHandler`: deny everything not on the app origin; external links
+  only via `shell.openExternal` for an allowlist (none initially).
+- Preload exposes `window.eiDesktop` with ~8 typed functions; each IPC channel is allowlisted and
+  payloads are validated (zod-free hand validation, no new dependency unless justified).
+  No `ipcRenderer`, no fs, no shell, no SQL.
+- Docker control: `execFile("docker", [fixed args])`, project name and compose files fixed at
+  install time; verbs limited to `ps`, `up -d`, `stop worker`, `start worker`.
+- Backend secrets stay in `.env` (ACL'd to the user) — Electron never reads them. Login uses the
+  existing account + MFA. Optional "remember device" via `safeStorage` is deferred.
+
+### 3.6 Next.js integration
+
+Two builds of one codebase:
+
+- web (unchanged): `output: "standalone"`, rewrites, headers.
+- desktop: `EI_DESKTOP_EXPORT=1 next build` → `output: "export"`, `images.unoptimized`, no
+  rewrites/headers/`cacheComponents` if incompatible with export (verified in Phase 4).
+
+Dynamic routes become query routes in the desktop build (`/ml/view?id=…`); the page body is a
+shared component so the web build keeps `/ml/[id]`.
+
+---
+
+## 4. Dependencies
+
+New (desktop only): `electron`, `electron-builder` (NSIS installer, per-user), TypeScript build via
+`tsc` (no bundler for main/preload). Renderer adds nothing new; shadcn/ui and Lucide are optional
+and added only per component when used (Lucide likely, shadcn copy-in components).
+Python: none new (psutil is **not** needed: system metrics come from Docker stats + the host via
+Electron `os`/`process.getSystemMemoryInfo`; container metrics via `docker stats --no-stream`).
+
+## 5. Packaging decision
+
+| Option | Size | Verdict |
+|---|---|---|
+| PyInstaller worker | estimated 400–600 MB (numpy/scipy/sklearn/polars), still needs CH/Redis via Docker | rejected (C1) |
+| Embedded Python | same deps, plus native wheels on Windows (uvloop absent), pg_dump needed | rejected (C1) |
+| **Docker images + Electron NSIS installer** | Electron ~90 MB; images built locally or pulled from a private registry later | **chosen** |
+
+Model artifacts stay in the object store volume (not bundled). Databases live in Docker named
+volumes on the user's Docker disk (D:); installer/uninstaller never removes volumes, `.env`,
+keyring or backup directories. Uninstall removes the app and the scheduled task only; a separate,
+documented, confirmed action is needed to remove data.
+
+Updates: new app version → launcher runs `compose build/pull` + `up -d`; `migrate` service applies
+additive migrations (existing behavior). Worker restarts mid-job are recovered as `interrupted`
+runs and the next tick retries.
+
+## 6. Security boundaries and findings
+
+1. **nginx publishes `${HTTP_PORT}` on all interfaces** — on a laptop this exposes the API to the
+   LAN. Desktop override must bind `127.0.0.1:${HTTP_PORT}:80`. (Fix in Phase 1, compose only.)
+2. Local `.env` has `EI_EDUEXPORT_URL` pointing at the production host with a key set; the real-data
+   guard refused every run. Recommendation (owner action): clear `EI_EDUEXPORT_*` locally until
+   authorized. The scheduler ships disabled and the gate blocks regardless.
+3. Renderer ↔ main: allowlisted IPC only. Main ↔ API: loopback HTTP, user's session cookie.
+   Main ↔ Docker: fixed argv, no shell.
+4. Logs shown in UI come from `job_events` (already-redacted structured fields), never raw container
+   stdout.
+5. `'unsafe-inline'` scripts in CSP (Next bootstrap). Mitigated by no remote content and a
+   navigation lock; hash-based CSP evaluated in Phase 4.
+
+## 7. Performance risks
+
+- Docker Desktop/WSL2 memory: compose already has per-service CPU/memory limits (`EI_*_MEMORY/CPUS`);
+  desktop override lowers idle defaults and drops prometheus/grafana.
+- ClickHouse idle RAM (~300–500 MB); keep `EI_CLICKHOUSE_MEMORY` cap.
+- Renderer: TanStack Query polling only on visible pages, ≥ 15 s intervals, paused when hidden;
+  tray status poll 60 s.
+- Worker: `worker_max_jobs` default 4 → desktop default 2; training already deferred during backups.
+- ML: artifacts loaded per request (no resident models), so no unload logic is needed.
+
+## 8. Implementation phases
+
+| Phase | Deliverable | Main files |
+|---|---|---|
+| 1 Worker foundation | migration 0009, `modules/jobs`, heartbeat, interrupted-run recovery, single-scheduler lock, graceful shutdown hook, `/api/v1/desktop/status` + `/events`, loopback compose override | `migrations/versions/0009_desktop_jobs.py`, `modules/jobs/*`, `modules/desktop/*`, `worker.py`, `core/locks.py`, `docker-compose.desktop.yml`, tests |
+| 2 Scheduler | `modules/scheduler`, tick cron replacing `sync_eduexport`, gate evaluation, backoff, settings + manual run endpoints | `modules/scheduler/*`, `worker.py`, desktop router, tests |
+| 3 Electron foundation | `apps/desktop`: main, preload, loopback server/proxy, CSP, nav lock, tray, settings | `apps/desktop/src/*` |
+| 4 Desktop UI | static export target, desktop pages wired to real endpoints | `apps/dashboard/*` |
+| 5 Integration | progress (poll job runs), reconnection, error states | desktop + dashboard |
+| 6 Windows integration | `--ensure-stack` launcher, Task Scheduler XML, NSIS installer/uninstaller | `apps/desktop/build/*` |
+| 7 Validation | clean Windows VM install, docs: INSTALLATION, USER_GUIDE, OPERATIONS, SECURITY | `docs/DESKTOP_*.md` |
+
+---
+
+## 9. Phase 1 plan (concrete)
+
+Intent: give the existing worker a durable identity and job history the desktop can read,
+without changing sync/ML behavior. No scheduler logic yet (Phase 2).
+
+Files:
+
+- create `apps/api/migrations/versions/0009_desktop_jobs.py` — 4 tables (§3.3), additive, downgrade drops only them.
+- create `apps/api/src/eduintel/modules/jobs/{models,service}.py` — `start_run`, `finish_run`,
+  `heartbeat_run`, `record_event` (redacts via `core.logging.redact`), `recover_interrupted`,
+  `prune_events`.
+- create `apps/api/src/eduintel/modules/desktop/{router,service}.py` — `GET /api/v1/desktop/status`
+  (PG/CH/Redis/object store reachability, worker heartbeat age, sync states summary, backup
+  status, ML version counts, last error), `GET /api/v1/desktop/events` (filter level/component/run,
+  paginated), `GET /api/v1/desktop/jobs`. Super-admin only, audited reads where existing pattern requires.
+- modify `worker.py` — startup: register heartbeat row, `recover_interrupted`; cron: heartbeat 60 s,
+  prune events daily; shutdown: mark own running runs `interrupted`, final heartbeat; wrap existing
+  `sync_eduexport` to record a `job_run` (behavior unchanged otherwise).
+- modify `core/locks.py` — add `SYNC_SCHEDULER_LOCK` constant + `try_lock` helper (used in Phase 2).
+- modify `main.py`, `models.py` — register router/models.
+- create `docker-compose.desktop.yml` — nginx `127.0.0.1:` binding, `stop_grace_period: 60s` for
+  worker, desktop resource defaults.
+- tests: `tests/test_jobs.py`, `tests/test_desktop_api.py` (synthetic only): duplicate running-run
+  prevention, interrupted recovery, heartbeat staleness, redaction of event details, RBAC
+  (non-admin 403), migration up/down on test PG.
+
+Risks: migration on the user's existing local DB (additive only; run `backup run` first);
+arq shutdown hook timing vs Docker stop timeout (grace period set); event-table growth (prune).
+
+Out of scope for Phase 1: scheduler, Electron, UI, installer, any change to `.env` gate values.
+
+---
+
+## 10. Phase 1 status (2026-11-20, branch `feat/desktop-worker-foundation`)
+
+Implemented:
+
+- Migration `0009` (additive): `job_runs` (partial unique index: one queued/running run per kind),
+  `job_events`, `scheduler_state` (created now, used in Phase 2, `enabled=false` default),
+  `worker_heartbeats`.
+- `modules/jobs/service.py`: `start_run`/`finish_run` (idempotent, final statuses only),
+  `tracked_run` (succeeded / failed / interrupted on cancellation, 60 s run heartbeat),
+  `recover_stale_runs` (15 min), `interrupt_worker_runs`, `record_event` (redacted, ≤ 4000 chars),
+  `prune_events` (30 days), `worker_beat`/`worker_stopped`.
+- Worker: per-process identity and heartbeat loop (not an arq cron, because unique crons run on
+  one worker only), stale-run recovery on start and every beat, interrupted-run bookkeeping on
+  shutdown, daily event prune, existing `sync_eduexport` recorded as `eduexport_sync` runs (gates
+  and behavior unchanged).
+- API (platform admin, read-only): `GET /api/v1/desktop/status`, `/jobs`, `/events`
+  (level/component/run/escaped text search, keyset paging).
+- `docker-compose.desktop.yml`: nginx on `127.0.0.1` only (`!override`), worker
+  `stop_grace_period: 60s`, `EI_WORKER_MAX_JOBS` default 2.
+
+Deviation from §9: `SYNC_SCHEDULER_LOCK` is not added yet (unused until Phase 2).
+Known limit: `/status` does not check the object store; host disk/CPU come from Electron (Phase 3+).
