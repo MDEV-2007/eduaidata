@@ -57,7 +57,8 @@ jobs:
       - name: Tests
         run: uv run pytest -q
       - name: Dependency audit
-        run: uvx pip-audit --strict --progress-spinner off -r <(uv export --frozen --no-dev --no-hashes)
+        # --no-emit-project: the project itself (eduintel) is not on PyPI and cannot be audited.
+        run: uvx pip-audit --strict --progress-spinner off -r <(uv export --frozen --no-dev --no-hashes --no-emit-project)
         shell: bash
 
   dashboard:
