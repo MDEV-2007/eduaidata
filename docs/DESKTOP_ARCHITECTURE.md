@@ -384,3 +384,37 @@ Implemented (`modules/scheduler/service.py`):
 
 Timezone: all times are stored and returned in UTC; the desktop UI renders Windows local time.
 Tests: `tests/test_scheduler.py` (synthetic source, fake runner, no network).
+
+## 12. Phase 3 status (2026-11-20, same branch)
+
+`apps/desktop` (Electron 45, TypeScript 7, no runtime dependencies besides Electron):
+
+- `src/server.ts` — loopback server on `127.0.0.1:<random>`: static UI (traversal-safe, no
+  listing), `/api/*`-only reverse proxy to `http://127.0.0.1:<apiPort>` (hop-by-hop headers
+  dropped, 60 s timeout, JSON 502 `backend_unavailable`), Host-header check (421 otherwise),
+  CSP + security headers on every response.
+- `src/main.ts` — single-instance lock, hardened window (`src/security.ts`), deny-all
+  permission handlers, navigation/redirect/new-window/webview blocking, close-to-tray,
+  Windows `session-end` handling, tray (worker state from `docker compose ps`, start/stop
+  with native confirmation, "Quit … (worker keeps running)").
+- `src/ipc.ts` + `src/preload.ts` — 7 allow-listed channels (`app:info`, `settings:get|set`,
+  `stack:status`, `worker:start|stop`, `host:metrics`), sender-origin check on every call,
+  strict payload validation. `stackDir` and `apiPort` are not writable from the renderer.
+- `src/docker.ts` — `execFile("docker", fixed args)`, project `eduintel`, compose files
+  `docker-compose.yml` + `docker-compose.desktop.yml`; verbs `ps`, `start worker`, `stop worker`.
+- `src/metrics.ts` — CPU (sample delta), RAM, disk of the app-data drive, uptime.
+- `static/` — foundation page shown until the dashboard desktop build exists (Phase 4); live
+  values only.
+
+UI directory order: packaged `resources/ui` → `apps/dashboard/out` → `apps/desktop/static`.
+Stack folder: settings (`%APPDATA%/EduIntelligence/settings.json`), else the repository root
+when running from source.
+
+Commands (from `apps/desktop`): `npm install` (npm ≥ 11 skips dependency install scripts;
+the package's own `postinstall` downloads the Electron binary), `npm test` (unit tests),
+`npm run self-test` (starts Electron hidden and verifies context isolation, no Node.js in the
+page, sandboxed renderer process, blocked navigation, CSP, frozen API, rejected privileged
+settings; exit code 0/1), `npm start`.
+
+Open for later phases: tray item "Open synchronization" (needs the Phase 4 route); cookie
+behaviour of the existing `Secure` auth cookies over `http://127.0.0.1` is verified in Phase 5.
