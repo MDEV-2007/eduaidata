@@ -30,6 +30,18 @@ def _decode(cursor: str) -> int:
     return int(json.loads(base64.urlsafe_b64decode(cursor.encode()))["o"])
 
 
+POSITION_MAX = 2**63 - 1
+
+
+def _encode_position(txid: int, seq: int) -> str:
+    return base64.urlsafe_b64encode(json.dumps({"t": txid, "s": seq}).encode()).decode()
+
+
+def _decode_position(cursor: str) -> tuple[int, int]:
+    raw = json.loads(base64.urlsafe_b64decode(cursor.encode()))
+    return int(raw["t"]), int(raw["s"])
+
+
 class EduExportSimulator:
     def __init__(
         self,
@@ -42,13 +54,20 @@ class EduExportSimulator:
         months: int = 3,
         is_synthetic: bool = True,
         change_feed: bool = False,
+        feed_version: str = "1.4.0",
     ) -> None:
         self.is_synthetic = is_synthetic  # False only to test the real-data guards
-        # change_feed=True behaves like eduexport v1.2.0 (change_head, mode=changes,
-        # invalidations); False like v1.1.0, which has no change feed.
+        # change_feed=True behaves like eduexport >= v1.4.0 (change_head, mode=changes,
+        # invalidations, transaction-ordered cursors); False like v1.1.0, which has no
+        # change feed. ``feed_version`` only changes the reported contract version.
         self.change_feed = change_feed
-        self.contract_version = "1.2.0" if change_feed else "1.0.0"
+        self.contract_version = feed_version if change_feed else "1.0.0"
         self.changes: list[dict[str, Any]] = []
+        # Source transactions: a change is logged (and gets its seq) when it is written,
+        # but only becomes visible when its transaction commits, like PostgreSQL rows.
+        self._next_txid = 1
+        self.open: dict[int, list[Any]] = {}  # txid -> data updates applied at commit
+        self._last_seq = 0
         self.invalid: dict[str, str] = {}
         self.key_id = key_id
         self.secret = secret.encode()
@@ -80,46 +99,85 @@ class EduExportSimulator:
 
     # ------------------------------------------------------------------ change feed
 
-    def _log(self, attempt_key: str, **extra: Any) -> int:
-        seq = len(self.changes) + 1
-        self.changes.append({"seq": seq, "attempt_key": attempt_key, **extra})
-        return seq
+    def begin(self) -> int:
+        """Open a source transaction; pass its id as ``tx=`` to the change helpers."""
+        txid = self._next_txid
+        self._next_txid += 1
+        self.open[txid] = []
+        return txid
 
-    def revise_attempt(self, attempt_key: str, **fields: Any) -> None:
+    def commit(self, txid: int) -> None:
+        for apply in self.open.pop(txid):
+            apply()
+
+    def rollback(self, txid: int) -> None:
+        self.open.pop(txid)
+        self.changes = [c for c in self.changes if c["txid"] != txid]
+
+    def _write(self, tx: int | None, attempt_key: str, apply: Any, **extra: Any) -> None:
+        txid = self.begin() if tx is None else tx
+        self.changes.append({"seq": self._seq(), "txid": txid, "attempt_key": attempt_key, **extra})
+        self.open[txid].append(apply)
+        if tx is None:
+            self.commit(txid)
+
+    def _seq(self) -> int:
+        self._last_seq += 1
+        return self._last_seq
+
+    def _log(self, attempt_key: str, **extra: Any) -> None:
+        self._write(None, attempt_key, lambda: None, **extra)
+
+    def revise_attempt(self, attempt_key: str, tx: int | None = None, **fields: Any) -> None:
         """A correction after export (AI re-grade, teacher override)."""
-        for row in self.data["assessment_attempts"]:
-            if row["attempt_key"] == attempt_key:
-                row.update(fields)
-        self._log(attempt_key)
 
-    def invalidate_attempt(self, attempt_key: str, reason: str = "cheating_flagged") -> None:
-        self.invalid[attempt_key] = reason
-        self._log(attempt_key)
+        def apply() -> None:
+            for row in self.data["assessment_attempts"]:
+                if row["attempt_key"] == attempt_key:
+                    row.update(fields)
 
-    def delete_answer(self, attempt_key: str, question_key: str) -> None:
-        self.data["question_responses"] = [
-            r
-            for r in self.data["question_responses"]
-            if not (r["attempt_key"] == attempt_key and r["question_key"] == question_key)
-        ]
-        self._log(attempt_key, deleted_question=question_key)
+        self._write(tx, attempt_key, apply)
+
+    def invalidate_attempt(
+        self, attempt_key: str, reason: str = "cheating_flagged", tx: int | None = None
+    ) -> None:
+        self._write(tx, attempt_key, lambda: self.invalid.__setitem__(attempt_key, reason))
+
+    def delete_answer(self, attempt_key: str, question_key: str, tx: int | None = None) -> None:
+        def apply() -> None:
+            self.data["question_responses"] = [
+                r
+                for r in self.data["question_responses"]
+                if not (r["attempt_key"] == attempt_key and r["question_key"] == question_key)
+            ]
+
+        self._write(tx, attempt_key, apply, deleted_question=question_key)
 
     def _valid(self, attempt_key: str) -> bool:
         return attempt_key not in self.invalid
 
-    def _window(self, cursor: str | None, limit: int) -> tuple[list[dict[str, Any]], int, bool]:
-        after = _decode(cursor) if cursor else 0
-        rows = [c for c in self.changes if c["seq"] > after][:limit]
-        last = rows[-1]["seq"] if rows else after
-        return rows, last, any(c["seq"] > last for c in self.changes)
+    def _horizon(self) -> int:
+        """Like pg_snapshot_xmin: every transaction below it has finished."""
+        return min(self.open) if self.open else self._next_txid
+
+    def _window(self, cursor: str | None, limit: int) -> tuple[list[dict[str, Any]], str, bool]:
+        position = _decode_position(cursor) if cursor else (0, 0)
+        final = sorted(
+            (c for c in self.changes if c["txid"] < self._horizon()),
+            key=lambda c: (c["txid"], c["seq"]),
+        )
+        pending = [c for c in final if (c["txid"], c["seq"]) > position]
+        rows = pending[:limit]
+        last = (rows[-1]["txid"], rows[-1]["seq"]) if rows else position
+        return rows, _encode_position(*last), len(pending) > limit
 
     def _feed_page(self, dataset: str, mode: str | None, cursor: str | None, limit: int) -> Any:
-        rows, last, more = self._window(cursor, limit)
-        latest = {c["attempt_key"]: c["seq"] for c in rows}
-        records: list[dict[str, Any]] = []
         if dataset == "change_head":
-            head = self.changes[-1]["seq"] if self.changes else 0
-            return [{"source_revision": head}], _encode(head), False
+            head = self._horizon() - 1
+            return [{"source_revision": head}], _encode_position(head, POSITION_MAX), False
+        rows, next_cursor, more = self._window(cursor, limit)
+        latest = {c["attempt_key"]: c["txid"] for c in rows}
+        records: list[dict[str, Any]] = []
         if dataset == "invalidations":
             for key, seq in latest.items():
                 if not self._valid(key):
@@ -138,15 +196,15 @@ class EduExportSimulator:
                             "attempt_key": c["attempt_key"],
                             "question_key": c["deleted_question"],
                             "reason": "answer_deleted",
-                            "source_revision": c["seq"],
+                            "source_revision": c["txid"],
                         }
                     )
-            return records, _encode(last), more
+            return records, next_cursor, more
         for row in self.data[dataset]:
             key = row["attempt_key"]
             if key in latest and self._valid(key):
                 records.append({**row, "source_revision": latest[key]})
-        return records, _encode(last), more
+        return records, next_cursor, more
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests += 1

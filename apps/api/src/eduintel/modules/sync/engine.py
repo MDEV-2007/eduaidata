@@ -309,18 +309,35 @@ async def _sync_invalidations(
 
 
 FEED_STATE = "_change_feed"
+# eduexport < 1.4.0 ordered its change feed by sequence id only, which skips a change
+# whose transaction commits after a later one (integration audit H1). Such a feed is
+# refused; 1.4.0 follows finished transactions only.
+MIN_FEED_VERSION = (1, 4, 0)
+
+
+def _version(text: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in text.split("."))
+    except ValueError:
+        return (0,)
 
 
 async def _feed(
     deps: PipelineDeps, client: EduExportClient, source: DataSource
 ) -> dict[str, Any] | None:
     """Change-feed bookkeeping {head, head_cursor, snapshot_done}; ``None`` when the source
-    has no change feed (eduexport before v1.2.0), which keeps the legacy cursors."""
+    has no change feed (eduexport before v1.2.0), which keeps the legacy cursors. Cursors
+    are opaque; from contract 1.4.0 they follow finished source transactions."""
     async with deps.sessionmaker() as session:
         state = await _state(session, source.id, FEED_STATE)
         await session.commit()
         if state.cursor:
             stored: dict[str, Any] = json.loads(state.cursor)
+            if _version(str(stored.get("contract", "0"))) < MIN_FEED_VERSION:
+                raise SyncError(
+                    "change-feed state was built from eduexport < 1.4.0 (sequence-ordered "
+                    "cursors that can skip late commits); reset this source's sync state"
+                )
             return stored
     try:
         page = await client.page("change_head")
@@ -328,10 +345,16 @@ async def _feed(
         return None
     if not page.records:
         return None
+    if _version(page.contract_version) < MIN_FEED_VERSION:
+        raise SyncError(
+            f"eduexport {page.contract_version} change feed can skip late-committing "
+            "changes; upgrade the source to contract 1.4.0 or later"
+        )
     feed: dict[str, Any] = {
         "head": int(page.records[0]["source_revision"]),
         "head_cursor": page.next_cursor,
         "snapshot_done": False,
+        "contract": page.contract_version,
     }
     await _save_feed(deps, source, feed)
     return feed

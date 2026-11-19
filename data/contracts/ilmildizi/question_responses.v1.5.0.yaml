@@ -1,0 +1,20 @@
+# IlmIldizi eduexport v1.5.0 — DRAFT (docs/ILMILDIZI_EDUEXPORT_CONTRACT.md).
+contract: question_responses
+version: 1.5.0
+legal_basis: pending
+delivery:
+  format: jsonl
+  max_file_mb: 500
+natural_key: [attempt_key, question_key]
+fields:
+  - {name: attempt_key, type: string, class: P1, destination: attempt_id, transform: uuid5}
+  - {name: question_key, type: string, class: P1, destination: question_id, transform: uuid5}
+  - {name: subject_key, type: string, class: P0, destination: subject_id, transform: uuid5}
+  - {name: topic_key, type: string, required: false, class: P0, destination: topic_id, transform: uuid5}
+  - {name: learner_pseudonym, type: string, required: false, class: P3, destination: learner_pseudonym}
+  - {name: is_correct, type: boolean, required: false, class: P1, destination: is_correct}
+  - {name: response_time_ms, type: integer, required: false, class: P1, destination: response_time_ms}  # null = not measured (G1)
+  - {name: response_date, type: date, class: P1, destination: response_date}
+  - {name: source_revision, type: integer, required: false, class: P1, destination: source_revision}  # transaction-ordered revision (G2, v1.4.0)
+  - {name: question_version, type: integer, required: false, class: P0, destination: question_version}  # question content version (G4)
+retention: silver_24m

@@ -31,7 +31,7 @@ from .test_data_platform import (  # noqa: F401  (fixtures)
 KEY, SECRET = "k-test", "s3cret-for-tests"
 _CONTRACT_DIR = Path(__file__).resolve().parents[3] / "data" / "contracts" / "ilmildizi"
 ILMILDIZI_CONTRACTS = {
-    name: (_CONTRACT_DIR / f"{name}.v1.3.0.yaml").read_text("utf-8")
+    name: (_CONTRACT_DIR / f"{name}.v1.5.0.yaml").read_text("utf-8")
     for name in ("assessment_attempts", "question_responses")
 }
 
@@ -231,9 +231,9 @@ async def test_real_source_stays_blocked_while_legal_basis_is_pending(
 # --------------------------------------------------------------------------- change feed (G2)
 
 
-def _with_revision(document: str) -> str:
-    """Synthetic contract at v1.2.0 with the optional source_revision field."""
-    lines = document.replace("version: 1.0.0", "version: 1.2.0").splitlines()
+def _with_revision(document: str, version: str = "1.4.0") -> str:
+    """Synthetic contract with the optional source_revision field (change feed)."""
+    lines = document.replace("version: 1.0.0", f"version: {version}").splitlines()
     last_field = max(i for i, line in enumerate(lines) if line.startswith("  - {name:"))
     lines.insert(
         last_field + 1,
@@ -319,3 +319,78 @@ async def test_change_feed_applies_corrections_and_invalidations(
     third = _by(await sync_source(deps, client, platform.source))
     assert third["assessment_attempts:changes"].batches == 0  # nothing new: idempotent
     assert third["invalidations"].records == 0
+
+
+async def test_change_feed_does_not_skip_a_late_commit(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    """Integration audit H1: a source transaction that took an earlier change seq but
+    commits after a later one must still reach silver (eduexport >= 1.4.0)."""
+    for document in (ATTEMPTS_YAML, RESPONSES_YAML):
+        contract = await _contract(
+            platform.admin, str(platform.source), _with_revision(document, "1.4.0")
+        )
+        approved = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
+        assert approved.status_code == 200, approved.text
+    sim = EduExportSimulator(
+        tmp_path, key_id=KEY, secret=SECRET, learners=30, months=1, change_feed=True
+    )
+    client = _client(sim)
+    first = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in first.values()), first
+
+    keys = [a["attempt_key"] for a in sim.data["assessment_attempts"][:3]]
+    late = sim.begin()
+    sim.revise_attempt(keys[0], tx=late, normalized_score=11.0)  # earlier seq, still open
+    sim.revise_attempt(keys[1], normalized_score=22.0)  # later seq, commits first
+    doomed = sim.begin()
+    sim.revise_attempt(keys[2], tx=doomed, normalized_score=33.0)
+
+    async def score(key: str) -> list[Any]:
+        return await _silver(
+            deps,
+            "SELECT normalized_score FROM ei_silver.assessment_attempts FINAL "
+            "WHERE source_id = {s:UUID} AND attempt_id = {a:UUID}",
+            platform.source,
+            a=uuid.uuid5(platform.source, key),
+        )
+
+    before = {k: await score(k) for k in keys}
+    second = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in second.values()), second
+    # Held back behind the open transaction, not skipped.
+    assert await score(keys[1]) == before[keys[1]]
+
+    sim.commit(late)
+    sim.rollback(doomed)
+    third = _by(await sync_source(deps, client, platform.source))
+    assert all(r.error is None for r in third.values()), third
+    assert await score(keys[0]) == [(11.0,)]
+    assert await score(keys[1]) == [(22.0,)]
+    assert await score(keys[2]) == before[keys[2]]  # rolled back: never applied
+
+    again = _by(await sync_source(deps, client, platform.source))
+    assert again["assessment_attempts:changes"].records == 0  # re-run is idempotent
+
+
+async def test_change_feed_older_than_1_4_is_refused(
+    platform: Platform, deps: PipelineDeps, tmp_path: Path
+) -> None:
+    for document in (ATTEMPTS_YAML, RESPONSES_YAML):
+        contract = await _contract(
+            platform.admin, str(platform.source), _with_revision(document, "1.2.0")
+        )
+        approved = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
+        assert approved.status_code == 200, approved.text
+    sim = EduExportSimulator(
+        tmp_path,
+        key_id=KEY,
+        secret=SECRET,
+        learners=10,
+        months=1,
+        change_feed=True,
+        feed_version="1.2.0",
+    )
+    results = _by(await sync_source(deps, _client(sim), platform.source))
+    assert "1.4.0" in (results["source"].error or "")
+    assert "assessment_attempts" not in results  # nothing pulled from an unsafe feed

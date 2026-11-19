@@ -1,4 +1,4 @@
-# IlmIldizi `eduexport` — Data Contract (DRAFT v1.3.0)
+# IlmIldizi `eduexport` — Data Contract (DRAFT v1.5.0)
 
 Status: **draft v1.1.0** (1.1.0: `response_time_ms` may be null). Implemented in IlmIldizi on branch `feat/eduexport`** (authorized
 by the owner on 2026-11-18; not merged, not deployed, disabled until configured).
@@ -176,3 +176,26 @@ Nullable(UInt32)` — reviewed 2026-11-18.
   and Rasch calibration per (question, version); `question_key` stays stable, so v1.2.0
   consumers are unaffected.
 - IlmIldizi side: branch `feat/content-versioning` (stacked on #3, includes #2).
+
+## 10. Contract v1.4.0 (change feed follows finished transactions, audit H1)
+
+- Problem in v1.2.0/v1.3.0: the change `seq` is taken when the trigger runs, but the row is
+  visible only after commit. A transaction holding seq 100 can commit after one holding
+  101; a consumer that moved past 101 never sees 100 (reproduced on PostgreSQL 16).
+- IlmIldizi stores the writing transaction id (`txid`, `pg_current_xact_id()`) on every
+  change row and serves only rows with `txid < pg_snapshot_xmin(pg_current_snapshot())`,
+  in `(txid, seq)` order. Every transaction below that horizon has finished, and later
+  transactions always get larger ids, so the consumed set has no gaps. An open
+  transaction holds later changes back; it never causes them to be skipped.
+- `source_revision` = `txid` (grows in reading order); `change_head` = horizon − 1.
+- Cursors stay opaque. v1.2.0 change cursors are rejected (400); EduIntelligence refuses
+  a change feed older than 1.4.0 and change-feed state built from one.
+- Record fields: as v1.2.0 (`data/contracts/ilmildizi/*.v1.4.0.yaml`).
+- IlmIldizi side: branch `feat/eduexport-change-tracking` (PR #3).
+
+## 11. Contract v1.5.0 (v1.4.0 + content versions)
+
+- v1.4.0 feed semantics plus the v1.3.0 fields `question_version` / `assessment_version`
+  (section 9). v1.3.0 YAMLs were replaced by `*.v1.5.0.yaml`; v1.3.0 was never used with
+  real data.
+- IlmIldizi side: branch `feat/content-versioning` (PR #4).

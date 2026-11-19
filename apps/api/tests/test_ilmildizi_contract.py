@@ -30,7 +30,7 @@ async def test_ilmildizi_export_sample_passes_draft_contracts(
 ) -> None:
     source = await _source(platform.admin, platform.org)  # synthetic source: data is synthetic
     for name in ("assessment_attempts", "question_responses"):
-        document = (CONTRACTS / f"{name}.v1.3.0.yaml").read_text("utf-8")
+        document = (CONTRACTS / f"{name}.v1.5.0.yaml").read_text("utf-8")
         contract = await _contract(platform.admin, source, document)
         approved = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
         assert approved.status_code == 200, approved.text
@@ -40,7 +40,7 @@ async def test_ilmildizi_export_sample_passes_draft_contracts(
             row = json.loads(payload.splitlines()[0])
             extra = {**row, "question_key": "q:999", "response_time_ms": None}
             payload += json.dumps(extra).encode() + b"\n"
-        upload = await _upload(platform.admin, source, name, payload, contract_version="1.3.0")
+        upload = await _upload(platform.admin, source, name, payload, contract_version="1.5.0")
         job = await _run(platform.admin, deps, upload)
         assert job["status"] == "completed", job
         assert job["accepted_rows"] == payload.count(b"\n")
@@ -59,7 +59,7 @@ async def test_ilmildizi_export_sample_passes_draft_contracts(
 
 async def test_draft_contract_cannot_activate_on_a_real_source(platform: Platform) -> None:
     real = await _source(platform.admin, platform.org, source_type="platform")
-    document = (CONTRACTS / "assessment_attempts.v1.3.0.yaml").read_text("utf-8")
+    document = (CONTRACTS / "assessment_attempts.v1.5.0.yaml").read_text("utf-8")
     contract = await _contract(platform.admin, real, document)
     response = await platform.admin.post(f"/api/v1/contracts/{contract['id']}/approve")
     assert response.status_code in (403, 409, 422), response.text  # legal_basis pending

@@ -32,17 +32,22 @@ Protocol and fields: [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTR
 | Crash after a batch was stored | next run finishes the pending job, then advances |
 | Import job failed (contract, quality) | cursor unchanged, error recorded; fix and rerun |
 | Same batch fetched twice | identical checksum → existing job reused; natural-key upserts in silver |
-| Records changed after export | eduexport v1.2.0 change feed (below): corrections are re-sent with a newer `source_revision`, invalid records are removed |
+| Records changed after export | eduexport v1.4.0 change feed (below): corrections are re-sent with a newer `source_revision`, invalid records are removed |
 | Deletions | `deletions` feed is pulled after the record datasets; each pseudonym is erased from bronze and silver (`warehouse/erasure.py`), audited as `learners.erased`; gold is rebuilt without them on the next build |
 
 A new gold version is built after imports and stays invisible to analytics until it is
 approved in Datasets, exactly as for uploads.
 
-## Change feed (eduexport v1.2.0, G2)
+## Change feed (eduexport v1.4.0, G2)
+
+Requires eduexport >= 1.4.0: the source hands out only changes of finished transactions,
+in transaction order, so no change is skipped when transactions commit out of order
+(`ILMILDIZI_EDUEXPORT_CONTRACT.md` §10). A source reporting an older change feed, or
+change-feed state stored from one, is refused with a `source` error and nothing is pulled.
 
 When the source offers `change_head`, the engine:
 
-1. stores the head sequence `H` once (`_change_feed` sync state);
+1. stores the head revision `H` (and the contract version) once (`_change_feed` sync state);
 2. runs the snapshot through the legacy cursors, adding `source_revision = H` to every row;
 3. after both datasets finish, starts `assessment_attempts` / `question_responses` with
    `mode=changes` and `invalidations` from `H`;
