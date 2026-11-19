@@ -176,6 +176,9 @@ Nullable(UInt32)` — reviewed 2026-11-18.
   and Rasch calibration per (question, version); `question_key` stays stable, so v1.2.0
   consumers are unaffected.
 - IlmIldizi side: branch `feat/content-versioning` (stacked on #3, includes #2).
+- Rule (ADR 0012, owner decision M5): a content or key change is a new item/version in
+  EduIntelligence; versions, including 0 (before versioning) and 1, are stored separately
+  and never merged automatically.
 
 ## 10. Contract v1.4.0 (change feed follows finished transactions, audit H1)
 
@@ -199,3 +202,9 @@ Nullable(UInt32)` — reviewed 2026-11-18.
   (section 9). v1.3.0 YAMLs were replaced by `*.v1.5.0.yaml`; v1.3.0 was never used with
   real data.
 - IlmIldizi side: branch `feat/content-versioning` (PR #4).
+- PostgreSQL semantics (IlmIldizi `docs/eduexport.md`): a long *writing* transaction holds
+  the feed back until it ends (nothing is lost); read-only transactions (pg_dump, reports)
+  do not; xid8 is 64-bit (no wraparound); the feed is read from the primary. After a
+  pg_dump/restore into a new cluster the transaction-id counter restarts: a stored cursor
+  at or above the new horizon gets HTTP 409 `cursor_ahead`, and the consumer's sync state
+  must be reset and the source re-snapshotted.

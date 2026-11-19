@@ -92,6 +92,10 @@ question edited while being answered appears once per version, labelled `(vN)`, 
 `content_changed = true`; Rasch calibration uses the same items. Older approved gold
 versions without v2 rows fall back to `question_cells`.
 
+Rule (ADR 0012): a change of content or answer key is a new item; versions — including
+version 0 and version 1 of an unchanged question — are kept apart and never merged
+automatically. Minimum-sample suppression applies per version.
+
 Response time: only answers with a measured time count (unknown = NULL, never 0). Gold keeps
 the timed-answer count and a 10-bucket log-scale histogram (bounds 2, 5, 10, 20, 40, 60, 120,
 300, 600 s); the reported median is interpolated in the merged histogram and is shown only

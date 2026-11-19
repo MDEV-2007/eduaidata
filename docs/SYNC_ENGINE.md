@@ -45,6 +45,12 @@ in transaction order, so no change is skipped when transactions commit out of or
 (`ILMILDIZI_EDUEXPORT_CONTRACT.md` §10). A source reporting an older change feed, or
 change-feed state stored from one, is refused with a `source` error and nothing is pulled.
 
+If the source answers HTTP 409 `cursor_ahead`, its database was restored into a new
+cluster and transaction ids restarted. The run fails with a `source` error and keeps every
+cursor; an operator resets the source's sync state (all `*:changes`, `invalidations` and
+`_change_feed` rows) so the next run takes a new head and re-snapshots. Re-imported rows
+replace older ones in silver (ReplacingMergeTree); nothing is merged or lost.
+
 When the source offers `change_head`, the engine:
 
 1. stores the head revision `H` (and the contract version) once (`_change_feed` sync state);

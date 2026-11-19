@@ -40,6 +40,9 @@ def test_item_id_is_stable_and_separates_versions() -> None:
     q = uuid.uuid4()
     assert item_id(q, None) == q and item_id(q, 0) == q
     assert item_id(q, 2) == item_id(q, 2) != item_id(q, 3) != q
+    # ADR 0012: answers from before versioning (NULL/0) and version 1 stay separate items,
+    # even when the content may not have changed; nothing merges them automatically.
+    assert item_id(q, 1) != item_id(q, None)
 
 
 def test_rt_median_from_histogram() -> None:
