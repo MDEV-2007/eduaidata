@@ -5,7 +5,11 @@ Run: ``arq eduintel.worker.WorkerSettings``
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
+import os
+import socket
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -27,6 +31,8 @@ from eduintel.modules.ingestion.models import ImportJob, JobStatus
 from eduintel.modules.ingestion.pipeline import STALE_PROCESSING, PipelineDeps, process_import
 from eduintel.modules.ingestion.queue import PROCESS_IMPORT, TRAIN_MODEL, ArqJobQueue
 from eduintel.modules.ingestion.storage import build_object_store
+from eduintel.modules.jobs import service as jobs
+from eduintel.modules.jobs.models import RunTrigger
 from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.ml.service import TrainingDeps, train_model
 from eduintel.modules.sync.runner import run_configured
@@ -35,6 +41,8 @@ from eduintel.modules.warehouse.gold import get_async_client
 logger = logging.getLogger("eduintel.worker")
 TRAINING_DEFER_SECONDS = 600
 TRAINING_MAX_DEFERRALS = 36  # up to 6 hours of backups before a training job gives up
+SYNC_KIND = "eduexport_sync"
+HEARTBEAT_SECONDS = 60
 _settings = get_settings()
 
 
@@ -52,9 +60,44 @@ async def startup(ctx: dict[str, Any]) -> None:
         store=build_object_store(_settings),
         clickhouse=await get_async_client(_settings),
     )
+    # Identity for heartbeats and run ownership; one per worker process.
+    ctx["worker_id"] = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+    ctx["worker_started_at"] = datetime.now(UTC)
+    await worker_heartbeat(ctx)
+    # Per-process loop, not an arq cron: unique crons run on one worker only, and
+    # every worker process must report its own liveness.
+    ctx["heartbeat_task"] = asyncio.create_task(_heartbeat_loop(ctx))
+    recovered = await jobs.recover_stale_runs(db.sessionmaker)
+    await jobs.record_event(
+        db.sessionmaker,
+        "info",
+        "worker",
+        "worker.started",
+        details={
+            "worker_id": ctx["worker_id"],
+            "version": _settings.code_version,
+            "recovered_runs": recovered,
+        },
+    )
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    ctx["heartbeat_task"].cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await ctx["heartbeat_task"]
+    sessionmaker = ctx["db"].sessionmaker
+    try:
+        interrupted = await jobs.interrupt_worker_runs(sessionmaker, ctx["worker_id"])
+        await jobs.worker_stopped(sessionmaker, ctx["worker_id"])
+        await jobs.record_event(
+            sessionmaker,
+            "info",
+            "worker",
+            "worker.stopped",
+            details={"worker_id": ctx["worker_id"], "interrupted_runs": interrupted},
+        )
+    except Exception:
+        logger.exception("worker shutdown bookkeeping failed")
     await ctx["queue"].close()
     await ctx["db"].dispose()
 
@@ -134,13 +177,51 @@ async def mark_expired_files(ctx: dict[str, Any]) -> None:
         logger.info("expired uploads removed", extra={"count": len(jobs)})
 
 
+async def worker_heartbeat(ctx: dict[str, Any]) -> None:
+    """Liveness for the desktop app; also re-marks runs of dead workers as interrupted."""
+    sessionmaker = ctx["db"].sessionmaker
+    await jobs.worker_beat(
+        sessionmaker,
+        ctx["worker_id"],
+        hostname=socket.gethostname(),
+        version=_settings.code_version,
+        started_at=ctx["worker_started_at"],
+    )
+    await jobs.recover_stale_runs(sessionmaker)
+
+
+async def _heartbeat_loop(ctx: dict[str, Any]) -> None:
+    while True:
+        await asyncio.sleep(HEARTBEAT_SECONDS)
+        try:
+            await worker_heartbeat(ctx)
+        except Exception:
+            logger.warning("worker heartbeat failed", exc_info=True)
+
+
+async def prune_job_events(ctx: dict[str, Any]) -> None:
+    removed = await jobs.prune_events(ctx["db"].sessionmaker)
+    if removed:
+        logger.info("job events pruned", extra={"count": removed})
+
+
 async def sync_eduexport(ctx: dict[str, Any]) -> None:
-    """Pull the configured eduexport source (no-op unless EI_EDUEXPORT_* is set)."""
+    """Pull the configured eduexport source (no-op unless EI_EDUEXPORT_* is set).
+
+    Each attempt is recorded as a job run; the engine's own gates (real-data approval,
+    active contracts) still decide whether anything is pulled.
+    """
     if not _settings.eduexport_enabled:
         return
     try:
-        results = await run_configured(ctx["deps"])
+        async with jobs.tracked_run(
+            ctx["db"].sessionmaker, SYNC_KIND, RunTrigger.SCHEDULE, worker_id=ctx["worker_id"]
+        ) as result:
+            results = await run_configured(ctx["deps"])
+            result["datasets"] = results
         logger.info("eduexport sync finished", extra={"results": results})
+    except jobs.JobAlreadyRunningError:
+        logger.info("eduexport sync skipped: a run is already active")
     except Exception:
         logger.exception("eduexport sync failed")
 
@@ -153,6 +234,7 @@ class WorkerSettings:
     cron_jobs: ClassVar[list[Any]] = [
         cron(sweep_pending, minute=set(range(0, 60, 2)), run_at_startup=True),
         cron(mark_expired_files, hour={3}, minute={15}),
+        cron(prune_job_events, hour={3}, minute={45}),
         cron(
             sync_eduexport,
             hour=set(range(0, 24, _settings.eduexport_interval_hours)),

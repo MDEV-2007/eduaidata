@@ -1,0 +1,244 @@
+"""Read-only system status for the desktop app (docs/DESKTOP_ARCHITECTURE.md §9).
+
+Every value comes from a live check or a stored record; nothing is estimated. Secrets and
+URLs are never returned, only whether something is configured.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from fastapi.concurrency import run_in_threadpool
+from redis.asyncio import Redis
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from eduintel.core.config import Settings
+from eduintel.modules.data_sources.models import DataSource
+from eduintel.modules.jobs.models import JobEvent, JobRun, RunStatus, WorkerHeartbeat
+from eduintel.modules.ml.models import ModelVersion
+from eduintel.modules.operations.router import read_backup_snapshot
+from eduintel.modules.sync.models import SyncState
+from eduintel.modules.warehouse import clickhouse
+
+WORKER_ALIVE_WITHIN = timedelta(minutes=3)  # worker beats every minute
+CHECK_TIMEOUT_SECONDS = 3.0
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+async def _postgres(session: AsyncSession) -> dict[str, Any]:
+    try:
+        size = await session.scalar(text("SELECT pg_database_size(current_database())"))
+        return {"healthy": True, "bytes": int(size or 0)}
+    except Exception:
+        await session.rollback()
+        return {"healthy": False, "bytes": None}
+
+
+async def _clickhouse(settings: Settings) -> dict[str, Any]:
+    try:
+        ok = await asyncio.wait_for(
+            run_in_threadpool(clickhouse.ping, settings), CHECK_TIMEOUT_SECONDS
+        )
+    except TimeoutError:
+        ok = False
+    return {"healthy": bool(ok)}
+
+
+async def _redis(settings: Settings) -> dict[str, Any]:
+    client = Redis.from_url(
+        settings.redis_url.get_secret_value(),
+        socket_connect_timeout=CHECK_TIMEOUT_SECONDS,
+        socket_timeout=CHECK_TIMEOUT_SECONDS,
+    )
+    try:
+        return {"healthy": bool(await client.ping())}
+    except Exception:
+        return {"healthy": False}
+    finally:
+        await client.aclose()
+
+
+async def _worker(session: AsyncSession, now: datetime) -> dict[str, Any]:
+    beat = (
+        await session.scalars(
+            select(WorkerHeartbeat).order_by(WorkerHeartbeat.last_seen_at.desc()).limit(1)
+        )
+    ).first()
+    if beat is None:
+        return {"state": "unknown", "last_seen_at": None}
+    alive = beat.stopped_at is None and now - beat.last_seen_at <= WORKER_ALIVE_WITHIN
+    state = "running" if alive else ("stopped" if beat.stopped_at else "unresponsive")
+    return {
+        "state": state,
+        "worker_id": beat.worker_id,
+        "version": beat.version,
+        "started_at": _iso(beat.started_at),
+        "last_seen_at": _iso(beat.last_seen_at),
+        "stopped_at": _iso(beat.stopped_at),
+        "active_jobs": beat.active_jobs,
+    }
+
+
+async def _sync(session: AsyncSession, settings: Settings) -> dict[str, Any]:
+    row = (
+        await session.execute(
+            select(
+                func.max(SyncState.last_success_at),
+                func.max(SyncState.last_run_at),
+                func.coalesce(func.sum(SyncState.records_synced), 0),
+                func.count(),
+            )
+        )
+    ).one()
+    last_error = (
+        await session.execute(
+            select(SyncState.dataset, SyncState.last_error, SyncState.last_run_at)
+            .where(SyncState.last_error.is_not(None))
+            .order_by(SyncState.last_run_at.desc().nulls_last())
+            .limit(1)
+        )
+    ).first()
+    source: DataSource | None = None
+    if settings.eduexport_source_id:
+        try:
+            source = await session.get(DataSource, uuid.UUID(settings.eduexport_source_id))
+        except ValueError:
+            source = None
+    return {
+        "configured": settings.eduexport_enabled,
+        "real_data_approved": settings.eduexport_real_data_approved,
+        "source": (
+            {
+                "name": source.name,
+                "is_synthetic": source.is_synthetic,
+                "is_active": source.is_active,
+            }
+            if source
+            else None
+        ),
+        "datasets": int(row[3]),
+        "records_synced": int(row[2]),
+        "last_success_at": _iso(row[0]),
+        "last_run_at": _iso(row[1]),
+        "last_error": (
+            {"dataset": last_error[0], "message": last_error[1], "at": _iso(last_error[2])}
+            if last_error
+            else None
+        ),
+    }
+
+
+async def _jobs(session: AsyncSession) -> dict[str, Any]:
+    active = (
+        await session.scalars(
+            select(JobRun)
+            .where(JobRun.status.in_((RunStatus.QUEUED.value, RunStatus.RUNNING.value)))
+            .order_by(JobRun.created_at)
+        )
+    ).all()
+    failed = (
+        await session.scalars(
+            select(JobRun)
+            .where(JobRun.status.in_((RunStatus.FAILED.value, RunStatus.INTERRUPTED.value)))
+            .order_by(JobRun.created_at.desc())
+            .limit(1)
+        )
+    ).first()
+    return {
+        "active": [run_dict(r) for r in active],
+        "last_failure": run_dict(failed) if failed else None,
+    }
+
+
+async def _ml(session: AsyncSession) -> dict[str, Any]:
+    rows = (
+        await session.execute(
+            select(
+                ModelVersion.task,
+                ModelVersion.training_status,
+                ModelVersion.deployment_status,
+                func.count(),
+            ).group_by(
+                ModelVersion.task, ModelVersion.training_status, ModelVersion.deployment_status
+            )
+        )
+    ).all()
+    tasks: dict[str, dict[str, int]] = {}
+    for task, training, deployment, count in rows:
+        bucket = tasks.setdefault(task, {"versions": 0, "deployed": 0, "training": 0})
+        bucket["versions"] += int(count)
+        if deployment == "deployed":
+            bucket["deployed"] += int(count)
+        if training in ("queued", "training"):
+            bucket["training"] += int(count)
+    return {"tasks": tasks}
+
+
+def _backup(settings: Settings) -> dict[str, Any]:
+    snapshot, stale = read_backup_snapshot(Path(settings.backup_status_file))
+    if snapshot is None:
+        return {"available": False, "stale": True}
+    return {
+        "available": True,
+        "stale": stale,
+        "generated_at": snapshot.get("generated_at"),
+        "last_run": snapshot.get("last_run"),
+        "last_backup": (snapshot.get("history") or [None])[0],
+        "storage": snapshot.get("storage"),
+    }
+
+
+def run_dict(run: JobRun) -> dict[str, Any]:
+    return {
+        "id": str(run.id),
+        "kind": run.kind,
+        "trigger": run.trigger,
+        "status": run.status,
+        "attempt": run.attempt,
+        "created_at": _iso(run.created_at),
+        "started_at": _iso(run.started_at),
+        "finished_at": _iso(run.finished_at),
+        "heartbeat_at": _iso(run.heartbeat_at),
+        "error_code": run.error_code,
+        "error_message": run.error_message,
+        "result": run.result,
+    }
+
+
+def event_dict(event: JobEvent) -> dict[str, Any]:
+    return {
+        "id": event.id,
+        "ts": _iso(event.ts),
+        "level": event.level,
+        "component": event.component,
+        "event": event.event,
+        "run_id": str(event.run_id) if event.run_id else None,
+        "details": event.details,
+    }
+
+
+async def status(session: AsyncSession, settings: Settings) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    clickhouse_status, redis_status = await asyncio.gather(_clickhouse(settings), _redis(settings))
+    return {
+        "generated_at": now.isoformat(),
+        "version": settings.code_version,
+        "services": {
+            "postgres": await _postgres(session),
+            "clickhouse": clickhouse_status,
+            "redis": redis_status,
+        },
+        "worker": await _worker(session, now),
+        "sync": await _sync(session, settings),
+        "jobs": await _jobs(session),
+        "ml": await _ml(session),
+        "backup": _backup(settings),
+    }

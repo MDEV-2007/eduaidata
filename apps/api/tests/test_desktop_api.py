@@ -1,0 +1,102 @@
+"""Desktop status, job history and event endpoints (desktop Phase 1). Synthetic only."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import delete
+
+from eduintel.core.db import Database
+from eduintel.modules.identity.rbac import Role
+from eduintel.modules.jobs import service as jobs
+from eduintel.modules.jobs.models import RunStatus, RunTrigger, WorkerHeartbeat
+
+from .conftest import LoginAs, MakeUser
+from .test_data_platform import MakeOrg
+
+
+async def test_desktop_endpoints_require_platform_admin(
+    make_user: MakeUser, login_as: LoginAs, make_org: MakeOrg
+) -> None:
+    analyst = await login_as(await make_user((Role.DATA_ANALYST, await make_org())))
+    for path in ("/api/v1/desktop/status", "/api/v1/desktop/jobs", "/api/v1/desktop/events"):
+        assert (await analyst.get(path)).status_code == 403
+
+
+async def test_status_reports_real_state_without_secrets(
+    db: Database, make_user: MakeUser, login_as: LoginAs
+) -> None:
+    admin = await login_as(await make_user((Role.PLATFORM_ADMIN, None), mfa=True))
+    async with db.sessionmaker() as s:
+        await s.execute(delete(WorkerHeartbeat))
+        await s.commit()
+
+    body = (await admin.get("/api/v1/desktop/status")).json()
+    assert body["services"]["postgres"]["healthy"] is True
+    assert body["worker"]["state"] == "unknown"
+    assert body["sync"]["configured"] is False and body["sync"]["real_data_approved"] is False
+    assert "secret" not in str(body).lower() and "password" not in str(body).lower()
+
+    worker_id = f"w:{uuid.uuid4().hex[:8]}"
+    await jobs.worker_beat(
+        db.sessionmaker, worker_id, hostname="pc", version="test", started_at=datetime.now(UTC)
+    )
+    run_id = await jobs.start_run(
+        db.sessionmaker, f"k_{uuid.uuid4().hex[:8]}", RunTrigger.MANUAL, worker_id=worker_id
+    )
+    body = (await admin.get("/api/v1/desktop/status")).json()
+    assert body["worker"]["state"] == "running" and body["worker"]["active_jobs"] == 0
+    assert str(run_id) in [r["id"] for r in body["jobs"]["active"]]
+
+    await jobs.finish_run(db.sessionmaker, run_id, RunStatus.FAILED, error="synthetic failure")
+    async with db.sessionmaker() as s:
+        beat = await s.get(WorkerHeartbeat, worker_id)
+        assert beat is not None
+        beat.last_seen_at = datetime.now(UTC) - timedelta(minutes=10)
+        await s.commit()
+    body = (await admin.get("/api/v1/desktop/status")).json()
+    assert body["worker"]["state"] == "unresponsive"
+    assert body["jobs"]["last_failure"]["id"] == str(run_id)
+    assert body["jobs"]["last_failure"]["error_message"] == "synthetic failure"
+
+
+async def test_jobs_and_events_filtering_and_paging(
+    db: Database, make_user: MakeUser, login_as: LoginAs
+) -> None:
+    admin = await login_as(await make_user((Role.PLATFORM_ADMIN, None), mfa=True))
+    kind = f"k_{uuid.uuid4().hex[:8]}"
+    for status in (RunStatus.SUCCEEDED, RunStatus.FAILED):
+        run_id = await jobs.start_run(db.sessionmaker, kind, RunTrigger.MANUAL)
+        await jobs.finish_run(
+            db.sessionmaker, run_id, status, error="x" if status is RunStatus.FAILED else None
+        )
+
+    items = (await admin.get("/api/v1/desktop/jobs", params={"kind": kind})).json()["items"]
+    assert [i["status"] for i in items] == ["failed", "succeeded"]
+    failed = (
+        await admin.get("/api/v1/desktop/jobs", params={"kind": kind, "status": "failed"})
+    ).json()["items"]
+    assert len(failed) == 1
+    assert (await admin.get("/api/v1/desktop/jobs", params={"status": "bogus"})).status_code == 422
+
+    page = (
+        await admin.get("/api/v1/desktop/events", params={"component": kind, "limit": 3})
+    ).json()
+    assert len(page["items"]) == 3 and page["next_before_id"] is not None
+    rest = (
+        await admin.get(
+            "/api/v1/desktop/events",
+            params={"component": kind, "before_id": page["next_before_id"]},
+        )
+    ).json()
+    assert len(rest["items"]) == 1 and rest["next_before_id"] is None
+    errors = (
+        await admin.get("/api/v1/desktop/events", params={"component": kind, "level": "error"})
+    ).json()["items"]
+    assert [e["event"] for e in errors] == ["run.failed"]
+    search = (
+        await admin.get("/api/v1/desktop/events", params={"component": kind, "q": "succ%"})
+    ).json()["items"]
+    assert search == []  # wildcard is escaped, not interpreted
+    assert (await admin.get("/api/v1/desktop/events", params={"level": "x"})).status_code == 422

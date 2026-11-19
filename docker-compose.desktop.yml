@@ -1,0 +1,16 @@
+# Desktop (single Windows PC) override — docs/DESKTOP_ARCHITECTURE.md §3.2, §6.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d
+#
+# - nginx listens on 127.0.0.1 only (the base file publishes on every interface, which
+#   exposes the API to the local network on a laptop).
+# - The worker gets time to record interrupted runs before Docker kills it.
+# - Lower worker concurrency: the same PC runs development tools and ML workloads.
+services:
+  nginx:
+    ports: !override
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+
+  worker:
+    stop_grace_period: 60s
+    environment:
+      EI_WORKER_MAX_JOBS: ${EI_WORKER_MAX_JOBS:-2}
