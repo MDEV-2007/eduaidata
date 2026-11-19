@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useRouteId } from "@/lib/routes";
 import { useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Input, Label, Select, SyntheticBadge, Table, Td } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
@@ -157,7 +157,7 @@ function PredictForm({ model }: { model: ModelVersion }) {
 }
 
 export default function ModelDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  const id = useRouteId();
   const { data: me } = useMe();
   const queryClient = useQueryClient();
   const key = ["ml-version", id];

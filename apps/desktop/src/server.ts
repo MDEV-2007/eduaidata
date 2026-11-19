@@ -43,7 +43,7 @@ const MIME: Readonly<Record<string, string>> = {
   ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
+  ".txt": "text/x-component; charset=utf-8",
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -111,6 +111,20 @@ export function resolveStatic(uiDir: string, requestPath: string): string | null
   return target;
 }
 
+/**
+ * Next.js static export writes route-segment prefetch files as nested folders
+ * (`__next.<a>/<b>/__PAGE__.txt`) while the client requests the dotted name
+ * (`__next.<a>.<b>.__PAGE__.txt`). Map the latter to the former.
+ */
+export function segmentPrefetchPath(pathname: string): string | null {
+  const slash = pathname.lastIndexOf("/");
+  const name = pathname.slice(slash + 1);
+  if (!name.startsWith("__next.") || !name.endsWith(".txt")) return null;
+  const parts = name.slice("__next.".length, -".txt".length).split(".");
+  if (parts.length < 2 || parts.some((p) => p === "" || p === "..")) return null;
+  return `${pathname.slice(0, slash + 1)}__next.${parts[0]}/${parts.slice(1).join("/")}.txt`;
+}
+
 function send(res: http.ServerResponse, status: number, body: string): void {
   res.writeHead(status, { ...SECURITY_HEADERS, "Content-Type": "text/plain; charset=utf-8" });
   res.end(body);
@@ -129,6 +143,8 @@ async function serveStatic(
   const candidates = pathname.endsWith("/")
     ? [pathname + "index.html"]
     : [pathname, pathname + ".html", pathname + "/index.html"];
+  const segment = segmentPrefetchPath(pathname);
+  if (segment) candidates.push(segment);
   for (const candidate of candidates) {
     const file = resolveStatic(uiDir, candidate);
     if (file === null) {

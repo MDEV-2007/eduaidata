@@ -76,6 +76,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - name: Desktop static export
+        run: npm run build:desktop
       - run: npx tsc --noEmit
       - run: npm audit --omit=dev --audit-level=high
 

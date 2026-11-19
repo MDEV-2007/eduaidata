@@ -63,6 +63,12 @@ async def status(
     return await service.status(session, settings)
 
 
+@router.get("/sync-states")
+async def sync_states(principal: PrincipalDep, session: SessionDep) -> dict[str, Any]:
+    _require_admin(principal)
+    return {"items": await service.sync_states(session)}
+
+
 @router.get("/jobs")
 async def jobs(
     principal: PrincipalDep,

@@ -100,3 +100,34 @@ async def test_jobs_and_events_filtering_and_paging(
     ).json()["items"]
     assert search == []  # wildcard is escaped, not interpreted
     assert (await admin.get("/api/v1/desktop/events", params={"level": "x"})).status_code == 422
+
+
+async def test_sync_states_show_cursor_preview_and_contract(
+    db: Database, make_user: MakeUser, login_as: LoginAs, make_org: MakeOrg
+) -> None:
+    from eduintel.modules.sync.models import SyncState  # noqa: PLC0415
+
+    from .test_data_platform import ATTEMPTS_YAML, _contract, _source  # noqa: PLC0415
+
+    admin = await login_as(await make_user((Role.PLATFORM_ADMIN, None), mfa=True))
+    source_id = await _source(admin, await make_org())
+    contract = await _contract(admin, source_id, ATTEMPTS_YAML)
+    assert (await admin.post(f"/api/v1/contracts/{contract['id']}/approve")).status_code == 200
+    async with db.sessionmaker() as s:
+        s.add(
+            SyncState(
+                source_id=uuid.UUID(source_id),
+                dataset="assessment_attempts",
+                cursor="c" * 40,
+                records_synced=12,
+            )
+        )
+        await s.commit()
+    items = (await admin.get("/api/v1/desktop/sync-states")).json()["items"]
+    row = next(
+        i for i in items if i["records_synced"] == 12 and i["dataset"] == "assessment_attempts"
+    )
+    assert row["cursor"] == "c" * 12 + "…" and row["pending"] is False
+    assert row["contract_version"] == contract["version"] and row["is_synthetic"] is True
+    status = (await admin.get("/api/v1/desktop/status")).json()
+    assert status["storage"] == {"object_store": "local", "event_retention_days": 30}

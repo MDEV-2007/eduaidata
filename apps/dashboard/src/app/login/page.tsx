@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Alert, Button, Card, Input, Label } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
+import { IS_DESKTOP } from "@/lib/routes";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -26,7 +27,7 @@ export default function LoginPage() {
         body: { email, password, ...(needsOtp ? { otp } : {}) },
       });
       queryClient.clear();
-      router.replace("/");
+      router.replace(IS_DESKTOP ? "/desktop/" : "/");
     } catch (err) {
       if (err instanceof ApiError && err.code === "mfa_required") {
         setNeedsOtp(true);

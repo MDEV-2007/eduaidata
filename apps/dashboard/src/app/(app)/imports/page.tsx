@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { detailHref } from "@/lib/routes";
 import { useState, type FormEvent } from "react";
 import { Alert, Button, Card, CardHeader, EmptyRow, Input, Label, Select, SyntheticBadge, Table, Td } from "@/components/ui";
 import { JobStatusBadge } from "@/components/job-status";
@@ -156,7 +157,7 @@ export default function ImportsPage() {
                 <Td>{j.accepted_rows?.toLocaleString() ?? "—"}</Td>
                 <Td>{j.rejected_rows?.toLocaleString() ?? "—"}</Td>
                 <Td className="text-right">
-                  <Link href={`/imports/${j.id}`} className="text-sm font-medium text-emerald-700 hover:underline">
+                  <Link href={detailHref("/imports", j.id)} className="text-sm font-medium text-emerald-700 hover:underline">
                     Report
                   </Link>
                 </Td>

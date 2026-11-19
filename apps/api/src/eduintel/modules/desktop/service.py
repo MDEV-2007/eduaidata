@@ -18,8 +18,9 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from eduintel.core.config import Settings
-from eduintel.modules.data_sources.models import DataSource
+from eduintel.modules.data_sources.models import ContractStatus, DataContract, DataSource
 from eduintel.modules.jobs.models import JobEvent, JobRun, RunStatus, WorkerHeartbeat
+from eduintel.modules.jobs.service import EVENT_RETENTION
 from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.operations.router import read_backup_snapshot
 from eduintel.modules.sync.models import SyncState
@@ -241,4 +242,54 @@ async def status(session: AsyncSession, settings: Settings) -> dict[str, Any]:
         "jobs": await _jobs(session),
         "ml": await _ml(session),
         "backup": _backup(settings),
+        "storage": {
+            "object_store": settings.object_store.value,
+            "event_retention_days": EVENT_RETENTION.days,
+        },
     }
+
+
+CURSOR_PREVIEW = 12
+
+
+async def sync_states(session: AsyncSession) -> list[dict[str, Any]]:
+    """Per-dataset checkpoints with the active contract version. Cursors are opaque source
+    tokens; only a short prefix is shown, enough to see that they move."""
+    states = (
+        await session.execute(
+            select(SyncState, DataSource.name, DataSource.is_synthetic)
+            .join(DataSource, DataSource.id == SyncState.source_id)
+            .order_by(DataSource.name, SyncState.dataset)
+        )
+    ).all()
+    contracts = {
+        (row.source_id, row.dataset): row.version
+        for row in (
+            await session.execute(
+                select(DataContract.source_id, DataContract.dataset, DataContract.version).where(
+                    DataContract.status == ContractStatus.ACTIVE.value
+                )
+            )
+        ).all()
+    }
+
+    def preview(cursor: str | None) -> str | None:
+        if cursor is None:
+            return None
+        return cursor if len(cursor) <= CURSOR_PREVIEW else cursor[:CURSOR_PREVIEW] + "…"
+
+    return [
+        {
+            "source": name,
+            "is_synthetic": synthetic,
+            "dataset": state.dataset,
+            "cursor": preview(state.cursor),
+            "pending": state.pending_cursor is not None,
+            "contract_version": contracts.get((state.source_id, state.dataset)),
+            "records_synced": state.records_synced,
+            "last_run_at": _iso(state.last_run_at),
+            "last_success_at": _iso(state.last_success_at),
+            "last_error": state.last_error,
+        }
+        for state, name, synthetic in states
+    ]

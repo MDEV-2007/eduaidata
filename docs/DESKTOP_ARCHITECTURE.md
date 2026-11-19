@@ -418,3 +418,32 @@ settings; exit code 0/1), `npm start`.
 
 Open for later phases: tray item "Open synchronization" (needs the Phase 4 route); cookie
 behaviour of the existing `Secure` auth cookies over `http://127.0.0.1` is verified in Phase 5.
+
+## 13. Phase 4 status (2026-11-20, same branch)
+
+Desktop build of the dashboard (`apps/dashboard`, `npm run build:desktop` → `out/`):
+
+- `next.config.ts`: desktop build = `output: "export"`, `trailingSlash`, no rewrites/headers
+  (the Electron loopback server proxies `/api` and sets CSP). Web build unchanged.
+- Dynamic pages renamed `[id]/page.web.tsx` (`pageExtensions` includes `web.tsx` only for the
+  web build); desktop uses `…/view/?id=` routes that re-export the same component.
+  `lib/routes.ts`: `detailHref`, `useRouteId`, `IS_DESKTOP`.
+- Workstation pages under `/desktop/` (route group `(desktop)`, dark shell, Lucide icons):
+  Overview, Data Center, Synchronization, ML Studio, Analytics, System Monitor, Logs,
+  Settings. Every figure comes from the API or the Electron bridge (`lib/desktop.ts`); no
+  placeholder data. Polling: 15 s (host metrics 5 s), paused while the window is hidden.
+- Existing console pages stay available ("Platform console" / "← Workstation" links).
+- New read endpoint `GET /api/v1/desktop/sync-states` (per-dataset checkpoint, 12-character
+  cursor preview, active contract version); `/status` adds object-store kind and event
+  retention.
+- Electron opens `/desktop/` when the export is installed; tray adds "Open synchronization".
+- Loopback server maps Next.js segment-prefetch names (`__next.<a>.<b>.__PAGE__.txt`) to the
+  exported folders (`__next.<a>/<b>/__PAGE__.txt`).
+
+Verified 2026-11-20 against a throwaway API on the test database (synthetic data): login over
+`http://127.0.0.1` with `Secure` + `SameSite=Strict` cookies works in Chromium; all eight pages
+render with live values; enabling the scheduler and a blocked manual run work end to end;
+no console errors after the prefetch fix; Electron self-test passes with the workstation UI.
+
+Known limits: platform console pages keep the light theme; the Analytics page links to the
+existing analytics instead of re-implementing them (by design).

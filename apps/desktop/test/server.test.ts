@@ -6,7 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { isLoopbackOrigin, resolveStatic, startLoopbackServer, type LoopbackServer } from "../src/server";
+import {
+  isLoopbackOrigin,
+  resolveStatic,
+  segmentPrefetchPath,
+  startLoopbackServer,
+  type LoopbackServer,
+} from "../src/server";
 
 interface Reply {
   status: number;
@@ -90,6 +96,20 @@ describe("loopback server", () => {
     assert.match((await request(server.port, "/app.js")).headers["content-type"] ?? "", /javascript/);
     assert.equal((await request(server.port, "/missing")).status, 404);
     assert.equal((await request(server.port, "/", { method: "POST" })).status, 405);
+  });
+
+  it("maps Next.js segment prefetch names to the exported folders", async () => {
+    assert.equal(
+      segmentPrefetchPath("/desktop/sync/__next.!KGRl.desktop.sync.__PAGE__.txt"),
+      "/desktop/sync/__next.!KGRl/desktop/sync/__PAGE__.txt",
+    );
+    assert.equal(segmentPrefetchPath("/__next._tree.txt"), null);
+    assert.equal(segmentPrefetchPath("/x/__next.a...b.txt"), null);
+    await mkdir(path.join(ui, "ml", "__next.!KGRl", "ml"), { recursive: true });
+    await writeFile(path.join(ui, "ml", "__next.!KGRl", "ml", "__PAGE__.txt"), "rsc");
+    const reply = await request(server.port, "/ml/__next.!KGRl.ml.__PAGE__.txt?_rsc=1");
+    assert.equal(reply.status, 200);
+    assert.equal(reply.body, "rsc");
   });
 
   it("blocks path traversal", async () => {

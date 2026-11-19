@@ -28,11 +28,32 @@ const securityHeaders = [
   },
 ];
 
-const nextConfig: NextConfig = {
+// Desktop build (`npm run build:desktop` or EI_DESKTOP_EXPORT=1): static files served by the Electron app's loopback
+// server, which proxies /api and sets the security headers (docs/DESKTOP_ARCHITECTURE.md §3.6).
+// Dynamic [id] pages are named page.web.tsx so only the web build sees them; the desktop
+// build uses the query-string variants (…/view?id=).
+const desktop =
+  process.env.EI_DESKTOP_EXPORT === "1" || process.env.npm_lifecycle_event === "build:desktop";
+
+const webOnly: Partial<NextConfig> = {
   output: "standalone",
-  poweredByHeader: false,
   cacheComponents: true,
   partialPrefetching: true,
+  async rewrites() {
+    return [{ source: "/api/:path*", destination: `${apiInternalUrl}/api/:path*` }];
+  },
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
+};
+
+const nextConfig: NextConfig = {
+  ...(desktop
+    ? { output: "export", trailingSlash: true, images: { unoptimized: true } }
+    : webOnly),
+  pageExtensions: desktop ? ["tsx", "ts"] : ["web.tsx", "tsx", "ts"],
+  env: { NEXT_PUBLIC_EI_DESKTOP: desktop ? "1" : "" },
+  poweredByHeader: false,
   turbopack: {
     rules: {
       "*.css": {
@@ -40,12 +61,6 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
-  },
-  async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiInternalUrl}/api/:path*` }];
-  },
-  async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
   },
 };
 

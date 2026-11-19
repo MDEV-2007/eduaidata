@@ -63,6 +63,17 @@ function uiDir(): string {
   return candidates.find((dir) => existsSync(path.join(dir, "index.html"))) ?? candidates.at(-1)!;
 }
 
+/** Workstation start page when the dashboard's desktop build is installed. */
+function homePath(): string {
+  return existsSync(path.join(uiDir(), "desktop", "index.html")) ? "/desktop/" : "/";
+}
+
+function openPage(pathname: string): void {
+  if (!mainWindow || !server) return;
+  void mainWindow.loadURL(server.origin + pathname);
+  showWindow();
+}
+
 function trayIcon(): Electron.NativeImage {
   // 16x16 teal disc drawn in memory (BGRA); no image asset to ship or tamper with.
   const size = 16;
@@ -139,6 +150,9 @@ async function refreshTray(): Promise<void> {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: "Open EduIntelligence", click: showWindow },
+      ...(homePath() === "/desktop/"
+        ? [{ label: "Open synchronization", click: () => openPage("/desktop/sync/") }]
+        : []),
       { type: "separator" },
       { label, enabled: false },
       { label: "Start worker…", click: () => void changeWorker("start-worker") },
@@ -240,7 +254,7 @@ async function createWindow(): Promise<void> {
   if (!SELF_TEST && !settings.get().startMinimized) {
     mainWindow.once("ready-to-show", () => mainWindow?.show());
   }
-  await mainWindow.loadURL(server.origin + "/");
+  await mainWindow.loadURL(server.origin + homePath());
 }
 
 async function runSelfTest(): Promise<void> {
@@ -259,7 +273,6 @@ async function runSelfTest(): Promise<void> {
   // Electron has no web-preferences getter; check the effects instead.
   const pid = window.webContents.getOSProcessId();
   const metric = app.getAppMetrics().find((m) => m.pid === pid);
-  const before = window.webContents.getURL();
   await window.webContents.executeJavaScript(`location.href = "https://example.com/"; 1`);
   await new Promise((r) => setTimeout(r, 500));
   const report = {
@@ -268,7 +281,8 @@ async function runSelfTest(): Promise<void> {
     contextIsolation: page["frozen"] === true,
     nodeIntegration: page["require"] !== "undefined" || page["process"] !== "undefined",
     sandbox: metric?.sandboxed ?? null,
-    navigationBlocked: window.webContents.getURL() === before,
+    // The app may move between its own pages (e.g. to /login/); it must never leave its origin.
+    navigationBlocked: new URL(window.webContents.getURL()).origin === server.origin,
     ...page,
   };
   const ok =
