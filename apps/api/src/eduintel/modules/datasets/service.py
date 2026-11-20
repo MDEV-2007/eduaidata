@@ -212,6 +212,87 @@ async def _responsible_users(session: AsyncSession, version: DatasetVersion) -> 
     return users
 
 
+async def review_summary(
+    session: AsyncSession, principal: Principal, *, version_id: uuid.UUID
+) -> dict[str, Any]:
+    """What a reviewer sees before approving: counts, quality, contract, suppression and the
+    two-person status. Aggregates and identifiers only; never learner-level data."""
+    from eduintel.modules.data_sources.models import DataSource  # noqa: PLC0415
+    from eduintel.modules.ingestion.models import ImportJob  # noqa: PLC0415
+    from eduintel.modules.organizations.models import Organization  # noqa: PLC0415
+
+    version = await session.get(DatasetVersion, version_id)
+    if version is None:
+        raise NotFoundError("Dataset version not found")
+    dataset = await _visible_dataset(session, principal, version.dataset_id)
+    org = await session.get(Organization, dataset.organization_id)
+    lineage = version.lineage or {}
+    job_ids = [uuid.UUID(j) for j in lineage.get("import_job_ids", [])]
+    jobs = (
+        (await session.scalars(select(ImportJob).where(ImportJob.id.in_(job_ids)))).all()
+        if job_ids
+        else []
+    )
+    sources = (
+        {
+            s.id: s.name
+            for s in await session.scalars(
+                select(DataSource).where(DataSource.id.in_({j.source_id for j in jobs}))
+            )
+        }
+        if jobs
+        else {}
+    )
+    imports = []
+    suppressed: dict[str, int] = {}
+    for job in jobs:
+        gold_report = (job.report or {}).get("gold") or {}
+        if gold_report.get("version") == version.version:
+            for table, info in (gold_report.get("tables") or {}).items():
+                suppressed[table] = int(info.get("suppressed_cells") or 0)
+        imports.append(
+            {
+                "import_job_id": str(job.id),
+                "source": sources.get(job.source_id),
+                "dataset": job.dataset,
+                "status": job.status,
+                "total_rows": job.total_rows,
+                "accepted_rows": job.accepted_rows,
+                "rejected_rows": job.rejected_rows,
+                "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+            }
+        )
+    responsible = await _responsible_users(session, version) if not dataset.is_synthetic else set()
+    blocked = principal.user_id in responsible
+    return {
+        "dataset": {
+            "name": dataset.name,
+            "layer": dataset.layer,
+            "is_synthetic": dataset.is_synthetic,
+        },
+        "organization": {"id": str(dataset.organization_id), "name": org.name if org else None},
+        "version": version.version,
+        "status": version.privacy_status,
+        "created_at": version.created_at.isoformat(),
+        "row_count": version.row_count,
+        "quality_score": float(version.quality_score),
+        "contract_version": lineage.get("contract_version"),
+        "imports": imports,
+        "accepted_rows": sum(i["accepted_rows"] or 0 for i in imports),
+        "rejected_rows": sum(i["rejected_rows"] or 0 for i in imports),
+        "suppressed_cells": suppressed,
+        "review": {
+            "two_person_required": not dataset.is_synthetic,
+            "responsible_user_ids": sorted(str(u) for u in responsible),
+            "you_can_review": principal.has(Permission.DATASET_PROMOTE, dataset.organization_id)
+            and not blocked,
+            "reason": "Two-person rule: you imported or synced this data" if blocked else None,
+            "reviewed_by": str(version.reviewed_by) if version.reviewed_by else None,
+            "reviewed_at": version.reviewed_at.isoformat() if version.reviewed_at else None,
+        },
+    }
+
+
 async def review_version(
     session: AsyncSession,
     ctx: AuditContext,
