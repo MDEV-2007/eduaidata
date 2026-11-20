@@ -1,9 +1,9 @@
 """Test fixtures. Requires PostgreSQL (and ClickHouse for ``clickhouse`` tests).
 
 Env:
-  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_test`` (or
-                        ``EI_TEST_DATABASE_NAME``, which must contain "test") may be
-                        dropped and recreated, e.g.
+  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_pytest`` (or
+                        ``EI_TEST_DATABASE_NAME``, which must contain "test" and must not be
+                        ``eduintel_test``) may be dropped and recreated, e.g.
                         postgresql+asyncpg://user:pass@127.0.0.1:5442/eduintel
   EI_TEST_CLICKHOUSE_*  HOST/PORT/USER/PASSWORD for ClickHouse tests. Default: the disposable
                         server of ``docker-compose.test.yml`` (127.0.0.1:8125, test/test).
@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pyotp
 import pytest
@@ -49,12 +50,17 @@ from eduintel.modules.ingestion.storage import LocalObjectStore
 from eduintel.modules.organizations.models import Organization
 
 API_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# Dropped and recreated at the start of every run. Override with EI_TEST_DATABASE_NAME when
-# eduintel_test is in use by something else (e.g. a local throwaway API); the name must
-# contain "test" so a run can never drop an operational database.
-TEST_DB = os.environ.get("EI_TEST_DATABASE_NAME", "eduintel_test")
-if "test" not in TEST_DB:
-    raise RuntimeError(f"EI_TEST_DATABASE_NAME must contain 'test': {TEST_DB!r}")
+# Dropped and recreated at the start of every run. The name must contain "test" so a run can
+# never drop an operational database; "eduintel_test" is reserved for a local throwaway API
+# (docs) and is refused.
+TEST_DB = os.environ.get("EI_TEST_DATABASE_NAME", "eduintel_pytest")
+if "test" not in TEST_DB or TEST_DB == "eduintel_test":
+    raise RuntimeError(f"EI_TEST_DATABASE_NAME is not an allowed test database: {TEST_DB!r}")
+# Tests talk to simulators and loopback servers only: refuse a configured remote export host.
+for _name in ("EI_EDUEXPORT_URL", "ILMILDIZI_E2E_URL"):
+    _host = (urlsplit(os.environ.get(_name, "")).hostname or "").lower()
+    if _host and _host not in ("127.0.0.1", "localhost", "::1"):
+        raise RuntimeError(f"{_name} points at {_host}; tests never contact a remote source")
 CLICKHOUSE_TEST_MARKER = "eduintel_test_marker"
 WAREHOUSE_DATABASES = {"ei_bronze", "ei_silver", "ei_gold", "ei_meta"}
 PASSWORD = "correct-horse-battery-staple"

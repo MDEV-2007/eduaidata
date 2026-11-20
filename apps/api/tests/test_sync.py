@@ -36,9 +36,15 @@ ILMILDIZI_CONTRACTS = {
 }
 
 
+async def _no_sleep(_: float) -> None:
+    return None
+
+
 def _client(sim: EduExportSimulator, secret: str = SECRET) -> EduExportClient:
     http = httpx.AsyncClient(transport=httpx.MockTransport(sim.handler))
-    return EduExportClient("http://sim.invalid", KEY, secret, http=http, allow_insecure=True)
+    return EduExportClient(
+        "http://sim.invalid", KEY, secret, http=http, allow_insecure=True, sleep=_no_sleep
+    )
 
 
 def _by(results: list[Any]) -> dict[str, Any]:
@@ -86,7 +92,16 @@ async def test_full_then_incremental_sync(
     batches = [d for e, d in reported if e == "sync.batch" and d["step"] == "question_responses"]
     assert len(batches) == finished["question_responses"]["batches"] > 1
     # Only step names and counts are reported, never record contents.
-    allowed = {"step", "records", "batches", "complete", "error"}
+    allowed = {
+        "step",
+        "records",
+        "batches",
+        "complete",
+        "error",
+        "received",
+        "duplicates",
+        "rejected",
+    }
     assert all(set(d) <= allowed for _, d in reported)
     assert all(r.error is None for r in results.values()), results
     assert results["assessment_attempts"].records == attempts
@@ -126,7 +141,7 @@ async def test_failure_keeps_cursor_and_next_run_resumes(
     cursor = states["assessment_attempts"].cursor
     assert cursor is not None
 
-    sim.fail_next = 1  # source outage on the next request
+    sim.fail_next = 4  # source outage that outlasts the client's 4 attempts
     failed = await sync_source(deps, client, platform.source, page_size=50)
     assert any(r.error for r in failed)
     assert (await _states(deps, platform.source))["assessment_attempts"].cursor == cursor

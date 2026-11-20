@@ -51,10 +51,39 @@ export interface RunStep {
   state: StepState;
   records: number;
   batches: number;
+  received: number;
+  duplicates: number;
+  rejected: number;
   error: string | null;
   started_at: string | null;
   finished_at: string | null;
 }
+
+export type SyncMode = "synthetic" | "not_configured" | "real_not_approved" | "real_approved";
+
+/** What kind of data this computer can receive. Approval is not proof of a connection. */
+export const SYNC_MODE: Record<SyncMode, { label: string; tone: "ok" | "warn" | "idle" | "info"; detail: string }> = {
+  synthetic: {
+    label: "Synthetic source",
+    tone: "info",
+    detail: "The configured source serves synthetic data. Nothing on this computer is real learner data.",
+  },
+  not_configured: {
+    label: "No export source configured",
+    tone: "idle",
+    detail: "The eduexport URL and service key are not set. Local data keeps working offline; nothing is pulled.",
+  },
+  real_not_approved: {
+    label: "Real source configured, not approved",
+    tone: "warn",
+    detail: "Real learner data stays blocked until the legal basis, agreements and written approval exist.",
+  },
+  real_approved: {
+    label: "Real source approved",
+    tone: "ok",
+    detail: "Runs may pull real learner data. Whether a run succeeded is shown in the run history below.",
+  },
+};
 
 export interface RunDetail {
   run: JobRun;
@@ -77,6 +106,8 @@ export interface DesktopStatus {
     active_jobs?: number;
   };
   sync: {
+    mode: SyncMode;
+    export: { host: string | null; key_configured: boolean; contract_versions: Record<string, string> };
     configured: boolean;
     real_data_approved: boolean;
     source: { name: string; is_synthetic: boolean; is_active: boolean } | null;

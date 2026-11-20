@@ -113,7 +113,7 @@ export function RunProgress({
       {run.error_message && run.status !== "blocked" ? <Notice tone="bad">{run.error_message}</Notice> : null}
 
       {progress.steps.length > 0 ? (
-        <DTable head={["", "Step", "Records", "Batches", "Duration", "Error"]}>
+        <DTable head={["", "Step", "Received", "Imported", "Duplicates", "Rejected", "Batches", "Duration", "Error"]}>
           {progress.steps.map((step) => (
             <tr key={step.step}>
               <DTd className="w-6">
@@ -123,7 +123,10 @@ export function RunProgress({
                 {STEP_LABEL[step.step] ?? step.step}
                 {step.state === "stopped" ? <span className="ml-2 text-xs text-zinc-500">stopped</span> : null}
               </DTd>
+              <DTd className="font-mono tabular-nums">{step.state === "running" ? "…" : count(step.received)}</DTd>
               <DTd className="font-mono tabular-nums">{count(step.records)}</DTd>
+              <DTd className={`font-mono tabular-nums ${step.duplicates ? "text-amber-300" : ""}`}>{count(step.duplicates)}</DTd>
+              <DTd className={`font-mono tabular-nums ${step.rejected ? "text-rose-300" : ""}`}>{count(step.rejected)}</DTd>
               <DTd className="font-mono tabular-nums">{count(step.batches)}</DTd>
               <DTd className="font-mono">{since(step.started_at, step.finished_at, now)}</DTd>
               <DTd className="max-w-md break-words text-rose-300">{step.error ?? ""}</DTd>

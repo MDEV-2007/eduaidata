@@ -35,13 +35,19 @@ from eduintel.modules.data_sources.models import (
 from eduintel.modules.ingestion.models import ImportJob, JobStatus
 from eduintel.modules.ingestion.pipeline import PipelineDeps, process_import
 from eduintel.modules.ingestion.service import UploadManifest, intake
-from eduintel.modules.sync.client import EduExportClient, EduExportError
+from eduintel.modules.sync.client import EduExportClient, EduExportError, Manifest
 from eduintel.modules.sync.models import SyncState
 from eduintel.modules.warehouse.erasure import erase_learners, invalidate_records
 
 logger = logging.getLogger(__name__)
 SYSTEM = AuditContext(ActorType.SYSTEM, None, None, None)
 RECORD_DATASETS = ("assessment_attempts", "question_responses")
+SUPPORTED_CONTRACT_MAJOR = 1
+# Identity of a record within one export (duplicates in a batch keep the last occurrence).
+RECORD_KEYS: dict[str, tuple[str, ...]] = {
+    "assessment_attempts": ("attempt_key",),
+    "question_responses": ("attempt_key", "question_key"),
+}
 _SUCCESS = (JobStatus.COMPLETED.value, JobStatus.PARTIALLY_COMPLETED.value)
 _FAILED = (JobStatus.FAILED.value, JobStatus.CANCELLED.value)
 
@@ -72,6 +78,9 @@ class DatasetResult:
     jobs: list[str] = field(default_factory=list)
     error: str | None = None
     complete: bool = False  # reached the end of the source's data in this run
+    received: int = 0  # records delivered by the source
+    duplicates: int = 0  # same record identity more than once in a batch (last one kept)
+    rejected: int = 0  # records of a batch the import refused (nothing of it was loaded)
 
 
 async def _state(session: AsyncSession, source_id: uuid.UUID, dataset: str) -> SyncState:
@@ -133,6 +142,9 @@ async def _step(
             "batches": outcome.batches,
             "complete": outcome.complete,
             "error": outcome.error,
+            "received": outcome.received,
+            "duplicates": outcome.duplicates,
+            "rejected": outcome.rejected,
         },
     )
     return outcome
@@ -172,6 +184,40 @@ async def _sync_labels(
                 )
     result.batches = 1
     return result
+
+
+def _assert_allowed(deps: PipelineDeps, source: DataSource) -> None:
+    """The real-data gate, re-checked before every export request and every commit."""
+    if not source.is_synthetic and not deps.settings.eduexport_real_data_approved:
+        raise SyncError(
+            "refusing to pull real learner data: EI_EDUEXPORT_REAL_DATA_APPROVED is not set "
+            "(requires the legal gate and explicit approval)"
+        )
+
+
+def _check_manifest(manifest: Manifest, source: DataSource) -> None:
+    """Fail closed unless the source serves a compatible contract for every record dataset."""
+    if manifest.is_synthetic != source.is_synthetic:
+        raise SyncError("is_synthetic of the export manifest does not match the data source")
+    # Minor versions are additive; the change feed applies its own minimum (MIN_FEED_VERSION).
+    if _version(manifest.contract_version)[:1] != (SUPPORTED_CONTRACT_MAJOR,):
+        raise SyncError(
+            f"eduexport contract {manifest.contract_version} is not supported "
+            f"(need {SUPPORTED_CONTRACT_MAJOR}.x)"
+        )
+    for dataset in (*RECORD_DATASETS, "labels", "deletions"):
+        if dataset not in manifest.datasets:
+            raise SyncError(f"eduexport manifest does not offer {dataset}")
+
+
+def _dedupe(dataset: str, records: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    keys = RECORD_KEYS.get(dataset)
+    if keys is None:
+        return records, 0
+    latest: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for row in records:
+        latest[tuple(row.get(k) for k in keys)] = row  # dict keeps first-seen order
+    return list(latest.values()), len(records) - len(latest)
 
 
 def _check_synthetic(is_synthetic: bool, source: DataSource) -> None:
@@ -222,6 +268,7 @@ async def _sync_records(  # noqa: PLR0915  (one linear, checkpointed loop)
             _check_synthetic(page.is_synthetic, source)
             version = page.contract_version
             records.extend({**(extra or {}), **r} for r in page.records)
+            result.received += len(page.records)
             has_more = page.has_more
             # A change-feed page can be empty yet advance (all touched attempts ineligible).
             if page.records or mode == "changes":
@@ -236,6 +283,9 @@ async def _sync_records(  # noqa: PLR0915  (one linear, checkpointed loop)
             result.complete = True
             break
 
+        records, duplicates = _dedupe(dataset, records)
+        result.duplicates += duplicates
+        _assert_allowed(deps, source)  # never commit real data once the gate is closed
         payload = _jsonl(records)
         manifest = UploadManifest(
             dataset=dataset,
@@ -268,6 +318,7 @@ async def _sync_records(  # noqa: PLR0915  (one linear, checkpointed loop)
         error = await _settle_pending(deps, state_id)
         if error:
             result.error = error
+            result.rejected += len(records)
             break
         result.batches += 1
         result.records += len(records)
@@ -496,11 +547,7 @@ async def sync_source(
         source = await session.get(DataSource, source_id)
         if source is None or not source.is_active:
             raise SyncError("data source missing or inactive")
-        if not source.is_synthetic and not deps.settings.eduexport_real_data_approved:
-            raise SyncError(
-                "refusing to pull real learner data: EI_EDUEXPORT_REAL_DATA_APPROVED is not set "
-                "(requires the legal gate and explicit approval)"
-            )
+        _assert_allowed(deps, source)
         # Nothing (not even labels) is pulled until every record dataset has an active
         # contract. A real source's contract cannot activate while legal_basis is pending.
         active = set(
@@ -516,9 +563,12 @@ async def sync_source(
             raise SyncError(f"no active contract for {', '.join(missing)}; nothing pulled")
         session.expunge(source)
 
+    # Every request re-checks the gate; a closed gate stops the run before the next request.
+    client.guard = lambda: _assert_allowed(deps, source)
     results: list[DatasetResult] = []
     failed = False
     try:
+        _check_manifest(await client.manifest(), source)
         results.append(
             await _step(progress, "labels", _sync_labels(deps, client, source, page_size))
         )
@@ -606,7 +656,14 @@ async def sync_source(
             resource_id=source_id,
             metadata={
                 "datasets": {
-                    r.dataset: {"records": r.records, "batches": r.batches} for r in results
+                    r.dataset: {
+                        "records": r.records,
+                        "batches": r.batches,
+                        "received": r.received,
+                        "duplicates": r.duplicates,
+                        "rejected": r.rejected,
+                    }
+                    for r in results
                 },
                 "errors": [r.error for r in results if r.error],
                 "synthetic": source.is_synthetic,

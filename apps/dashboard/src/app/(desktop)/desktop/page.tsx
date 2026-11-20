@@ -15,6 +15,7 @@ import {
   type Tone,
 } from "@/components/desktop/kit";
 import {
+  SYNC_MODE,
   SYNC_KIND,
   bytes,
   count,
@@ -152,7 +153,7 @@ export default function OverviewPage() {
               <Stat
                 label="Source"
                 value={s.sync.source ? s.sync.source.name : "not configured"}
-                hint={s.sync.source ? (s.sync.source.is_synthetic ? "synthetic" : "real data") : undefined}
+                hint={SYNC_MODE[s.sync.mode].label}
               />
             </div>
             {sync && !sync.gate.allowed ? (
