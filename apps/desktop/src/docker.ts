@@ -6,7 +6,7 @@
  * contain both compose files.
  */
 import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const PROJECT = "eduintel";
@@ -28,9 +28,14 @@ export interface StackStatus {
   error: string | null;
 }
 
-export function composeArgs(stackDir: string, action: StackAction): string[] {
+export function composeBase(stackDir: string): string[] {
   const base = ["compose", "-p", PROJECT];
   for (const file of COMPOSE_FILES) base.push("-f", path.join(stackDir, file));
+  return base;
+}
+
+export function composeArgs(stackDir: string, action: StackAction): string[] {
+  const base = composeBase(stackDir);
   switch (action) {
     case "ps":
       return [...base, "ps", "--all", "--format", "json"];
@@ -69,12 +74,35 @@ export function parsePs(output: string): ServiceStatus[] {
     .sort((a, b) => a.service.localeCompare(b.service));
 }
 
-function run(stackDir: string, action: StackAction): Promise<string> {
-  return new Promise((resolve, reject) => {
+/** HTTP_PORT from the stack's .env (only that line is read; nothing else is kept). */
+export function parseHttpPort(envText: string): number | null {
+  for (const line of envText.split(/\r?\n/)) {
+    const match = /^\s*HTTP_PORT\s*=\s*"?(\d{2,5})"?\s*$/.exec(line);
+    if (match) {
+      const port = Number(match[1]);
+      return port >= 1024 && port <= 65535 ? port : null;
+    }
+  }
+  return null;
+}
+
+export async function stackHttpPort(stackDir: string): Promise<number | null> {
+  try {
+    return parseHttpPort(await readFile(path.join(stackDir, ".env"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+export type DockerRunner = (args: string[], cwd: string, timeoutMs: number) => Promise<string>;
+
+/** Run the docker CLI with fixed arguments (no shell). Errors carry one stderr line only. */
+export const runDocker: DockerRunner = (args, cwd, timeoutMs) =>
+  new Promise((resolve, reject) => {
     execFile(
       "docker",
-      composeArgs(stackDir, action),
-      { cwd: stackDir, timeout: TIMEOUT_MS, maxBuffer: MAX_OUTPUT, windowsHide: true, shell: false },
+      args,
+      { cwd, timeout: timeoutMs, maxBuffer: MAX_OUTPUT, windowsHide: true, shell: false },
       (error, stdout, stderr) => {
         if (error) {
           // First stderr line only: enough to diagnose, no environment dump.
@@ -86,6 +114,9 @@ function run(stackDir: string, action: StackAction): Promise<string> {
       },
     );
   });
+
+function run(stackDir: string, action: StackAction): Promise<string> {
+  return runDocker(composeArgs(stackDir, action), stackDir, TIMEOUT_MS);
 }
 
 export async function stackStatus(stackDir: string | null): Promise<StackStatus> {

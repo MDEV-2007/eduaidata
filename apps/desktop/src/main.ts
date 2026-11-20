@@ -6,6 +6,7 @@
  * stopping it is a separate, confirmed action.
  */
 import { existsSync } from "node:fs";
+import { appendFile, mkdir, rename, stat } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -20,20 +21,32 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 
-import { stackStatus, workerAction } from "./docker";
+import { stackHttpPort, stackStatus, validStackDir, workerAction } from "./docker";
+import { ensureStack, EXIT } from "./ensure";
 import {
   assertNoPayload,
   CHANNELS,
   isAllowedNavigation,
   isTrustedSender,
+  parseAutostartSet,
   parseSettingsSet,
 } from "./ipc";
 import { HostMonitor } from "./metrics";
 import { windowWebPreferences } from "./security";
 import { startLoopbackServer, type LoopbackServer } from "./server";
 import { SettingsStore } from "./settings";
+import {
+  autostartEnabled,
+  currentUserId,
+  disableAutostart,
+  enableAutostart,
+  ENSURE_FLAG,
+  type TaskSpec,
+} from "./windows";
 
 const SELF_TEST = process.argv.includes("--self-test");
+const ENSURE = process.argv.includes(ENSURE_FLAG);
+const LOG_LIMIT_BYTES = 1024 * 1024;
 const TRAY_REFRESH_MS = 60_000;
 
 let mainWindow: BrowserWindow | null = null;
@@ -52,6 +65,128 @@ function devStackDir(): string | null {
 
 function stackDir(): string | null {
   return settings.get().stackDir ?? devStackDir();
+}
+
+/** What the scheduled task runs: the installed exe, or electron.exe + this app from source. */
+function taskSpec(): TaskSpec {
+  return {
+    command: process.execPath,
+    args: app.isPackaged ? [] : [app.getAppPath()],
+    userId: currentUserId(),
+  };
+}
+
+/** Append to %APPDATA%\EduIntelligence\logs\ensure-stack.log (one rotation at 1 MiB). */
+async function ensureLog(line: string): Promise<void> {
+  const dir = path.join(app.getPath("userData"), "logs");
+  const file = path.join(dir, "ensure-stack.log");
+  try {
+    await mkdir(dir, { recursive: true });
+    const size = (await stat(file).catch(() => null))?.size ?? 0;
+    if (size > LOG_LIMIT_BYTES) await rename(file, `${file}.1`);
+    await appendFile(file, `${new Date().toISOString()} ${line}\n`, "utf8");
+  } catch {
+    // Logging must never stop the services from starting.
+  }
+}
+
+const ENSURE_MESSAGES: Record<number, string> = {
+  [EXIT.ok]: "The services are running.",
+  [EXIT.notConfigured]: "The stack folder is not configured. Choose it in Settings.",
+  [EXIT.dockerUnavailable]: "Docker is not running. Start Docker Desktop and try again.",
+  [EXIT.composeFailed]:
+    "docker compose could not start the containers. If they were never built, build them once in the stack folder (see docs/DESKTOP_INSTALLATION.md).",
+  [EXIT.apiUnavailable]: "The containers started but the API did not answer within 3 minutes.",
+};
+
+let ensuring = false;
+
+async function startServices(
+  interactive: boolean,
+): Promise<{ ok: boolean; cancelled?: boolean; message?: string }> {
+  if (ensuring) return { ok: false, message: "The services are already being started." };
+  if (
+    interactive &&
+    !(await confirm(
+      "Start the EduIntelligence services?",
+      "Runs docker compose up for the existing containers. Nothing is built, recreated or deleted.",
+    ))
+  ) {
+    return { ok: false, cancelled: true };
+  }
+  ensuring = true;
+  try {
+    const code = await ensureStack({
+      stackDir: stackDir(),
+      apiPort: settings.get().apiPort,
+      log: (line) => void ensureLog(line),
+      dockerWaitMs: 15_000,
+      pollMs: 5_000,
+    });
+    await refreshTray();
+    return { ok: code === EXIT.ok, message: ENSURE_MESSAGES[code] };
+  } finally {
+    ensuring = false;
+  }
+}
+
+async function chooseStackFolder(): Promise<{
+  ok: boolean;
+  cancelled?: boolean;
+  error?: string;
+  stackDir?: string;
+}> {
+  const options: Electron.OpenDialogOptions = {
+    title: "Choose the EduIntelligence stack folder",
+    properties: ["openDirectory"],
+  };
+  const picked = mainWindow
+    ? await dialog.showOpenDialog(mainWindow, options)
+    : await dialog.showOpenDialog(options);
+  const dir = picked.filePaths[0];
+  if (picked.canceled || !dir) return { ok: false, cancelled: true };
+  if (!(await validStackDir(dir))) {
+    return {
+      ok: false,
+      error: "That folder does not contain docker-compose.yml and docker-compose.desktop.yml.",
+    };
+  }
+  const before = settings.get().apiPort;
+  const port = (await stackHttpPort(dir)) ?? before;
+  await settings.update({ stackDir: dir, apiPort: port });
+  await refreshTray();
+  if (port !== before) {
+    // The loopback proxy is bound to the API port at start-up.
+    await dialog.showMessageBox({
+      type: "info",
+      title: "EduIntelligence",
+      message: "EduIntelligence restarts to use the new stack.",
+      detail: `The stack's API port is ${port}.`,
+    });
+    app.relaunch();
+    app.exit(0);
+  }
+  return { ok: true, stackDir: dir };
+}
+
+async function setAutostart(
+  enabled: boolean,
+): Promise<{ ok: boolean; enabled: boolean; cancelled?: boolean; error?: string }> {
+  try {
+    if (enabled) {
+      const proceed = await confirm(
+        "Start the services automatically?",
+        "Creates the Windows scheduled task \\EduIntelligence\\EnsureStack for your account. It starts the existing containers after sign-in and every 6 hours, without administrator rights. Uninstalling the app removes it.",
+      );
+      if (!proceed) return { ok: false, cancelled: true, enabled: await autostartEnabled() };
+      await enableAutostart(taskSpec());
+    } else {
+      await disableAutostart();
+    }
+    return { ok: true, enabled: await autostartEnabled() };
+  } catch (error) {
+    return { ok: false, enabled: await autostartEnabled(), error: (error as Error).message };
+  }
 }
 
 /** Built UI: packaged resources, else the dashboard's static export, else the foundation page. */
@@ -155,6 +290,7 @@ async function refreshTray(): Promise<void> {
         : []),
       { type: "separator" },
       { label, enabled: false },
+      { label: "Start services…", click: () => void startServices(true) },
       { label: "Start worker…", click: () => void changeWorker("start-worker") },
       { label: "Stop worker…", click: () => void changeWorker("stop-worker") },
       { type: "separator" },
@@ -194,7 +330,8 @@ function registerIpc(): void {
   }));
   simple(CHANNELS.settingsGet, () => {
     const { closeToTray, startMinimized, apiPort } = settings.get();
-    return { closeToTray, startMinimized, apiPort, stackConfigured: stackDir() !== null };
+    const dir = stackDir();
+    return { closeToTray, startMinimized, apiPort, stackConfigured: dir !== null, stackDir: dir };
   });
   ipcMain.handle(CHANNELS.settingsSet, async (event, ...args: unknown[]) => {
     guard(event);
@@ -206,6 +343,16 @@ function registerIpc(): void {
   simple(CHANNELS.workerStart, () => changeWorker("start-worker"));
   simple(CHANNELS.workerStop, () => changeWorker("stop-worker"));
   simple(CHANNELS.hostMetrics, () => monitor.read());
+  simple(CHANNELS.stackEnsure, () => startServices(true));
+  simple(CHANNELS.stackChoose, () => chooseStackFolder());
+  simple(CHANNELS.autostartGet, async () => ({
+    supported: process.platform === "win32",
+    enabled: await autostartEnabled(),
+  }));
+  ipcMain.handle(CHANNELS.autostartSet, async (event, ...args: unknown[]) => {
+    guard(event);
+    return setAutostart(parseAutostartSet(args));
+  });
 }
 
 function hardenSessions(): void {
@@ -320,7 +467,29 @@ async function start(): Promise<void> {
   setInterval(() => void refreshTray(), TRAY_REFRESH_MS).unref();
 }
 
-if (!app.requestSingleInstanceLock()) {
+/** Headless mode for the scheduled task: no window, no tray, no single-instance lock. */
+async function runEnsureMode(): Promise<void> {
+  await settings.load();
+  await ensureLog("ensure-stack started");
+  const code = await ensureStack({
+    stackDir: stackDir(),
+    apiPort: settings.get().apiPort,
+    log: (line) => void ensureLog(line),
+  });
+  await ensureLog(`ensure-stack finished with exit code ${code}`);
+  app.exit(code);
+}
+
+if (ENSURE) {
+  // The UI may be open; taking the lock would focus it instead of starting the services.
+  app
+    .whenReady()
+    .then(runEnsureMode)
+    .catch(async (error: unknown) => {
+      await ensureLog(`ensure-stack crashed: ${(error as Error).message}`);
+      app.exit(1);
+    });
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", showWindow);

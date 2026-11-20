@@ -17,6 +17,12 @@ const api = {
   startWorker: () => ipcRenderer.invoke("worker:start"),
   stopWorker: () => ipcRenderer.invoke("worker:stop"),
   hostMetrics: () => ipcRenderer.invoke("host:metrics"),
+  /** Start the Docker services (no build, no recreate); main asks for confirmation. */
+  ensureStack: () => ipcRenderer.invoke("stack:ensure"),
+  /** Main opens a native folder dialog; the page never supplies a path. */
+  chooseStackFolder: () => ipcRenderer.invoke("stack:choose"),
+  getAutostart: () => ipcRenderer.invoke("autostart:get"),
+  setAutostart: (enabled: boolean) => ipcRenderer.invoke("autostart:set", enabled),
 };
 
 contextBridge.exposeInMainWorld("eiDesktop", Object.freeze(api));

@@ -16,6 +16,10 @@ export const CHANNELS = {
   workerStart: "worker:start",
   workerStop: "worker:stop",
   hostMetrics: "host:metrics",
+  stackEnsure: "stack:ensure",
+  stackChoose: "stack:choose",
+  autostartGet: "autostart:get",
+  autostartSet: "autostart:set",
 } as const;
 
 export type Channel = (typeof CHANNELS)[keyof typeof CHANNELS];
@@ -30,6 +34,9 @@ const NO_PAYLOAD: ReadonlySet<string> = new Set([
   CHANNELS.workerStart,
   CHANNELS.workerStop,
   CHANNELS.hostMetrics,
+  CHANNELS.stackEnsure,
+  CHANNELS.stackChoose,
+  CHANNELS.autostartGet,
 ]);
 
 export function assertNoPayload(channel: string, args: readonly unknown[]): void {
@@ -42,6 +49,13 @@ export function assertNoPayload(channel: string, args: readonly unknown[]): void
 export function parseSettingsSet(args: readonly unknown[]): RendererSettingsPatch {
   if (args.length !== 1) throw new TypeError("settings:set takes exactly one argument");
   return parseRendererPatch(args[0]);
+}
+
+export function parseAutostartSet(args: readonly unknown[]): boolean {
+  if (args.length !== 1 || typeof args[0] !== "boolean") {
+    throw new TypeError("autostart:set takes exactly one boolean");
+  }
+  return args[0];
 }
 
 /** True only for the app's own loopback origin (exact match, no prefix tricks). */

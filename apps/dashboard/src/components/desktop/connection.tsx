@@ -9,6 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { PlugZap, RefreshCw } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { DButton, Notice } from "@/components/desktop/kit";
+import { ServicesActions } from "@/components/desktop/services";
 import { ApiError } from "@/lib/api";
 import { diagnose, isConnectivityError, useNow, useReconnect } from "@/lib/connection";
 import { bridge, localTime, useDesktopStatus, useStack } from "@/lib/desktop";
@@ -52,6 +53,11 @@ export function ConnectionScreen({ error, retry }: { error: unknown; retry: () =
             <RefreshCw className="size-3.5" /> Retry now
           </DButton>
         </div>
+        {bridge() ? (
+          <div className="border-t border-white/[0.06] pt-4">
+            <ServicesActions onDone={reconnect.retryNow} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

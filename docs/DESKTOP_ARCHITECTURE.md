@@ -488,3 +488,49 @@ live step progress; banner, countdown and diagnosis while the API was stopped; a
 recovery without reload, including a run created during the outage; the connection screen
 at startup recovering by itself. A bug found in that check is fixed: the screen fell back to
 "Loading" on each retry.
+
+## 15. Phase 6 status (2026-11-20, same branch)
+
+Windows integration. Installation steps for operators: [DESKTOP_INSTALLATION.md](DESKTOP_INSTALLATION.md).
+
+- **`--ensure-stack`** (`src/ensure.ts`) runs without a window, tray or single-instance lock.
+  - It waits up to 5 minutes for Docker, runs `docker compose -p eduintel -f … up -d --no-build --no-recreate`,
+    then waits up to 3 minutes until FastAPI answers through nginx (`GET /api/v1/auth/me` returns 401).
+  - Exit codes: 0 ok, 2 stack not configured, 3 Docker unavailable, 4 compose failed, 5 API not answering.
+  - It never builds images or recreates containers. It therefore never introduces new code or migrations,
+    and never touches volumes.
+  - Log: `%APPDATA%\EduIntelligence\logs\ensure-stack.log`, with one rotation at 1 MiB.
+- **Scheduled task** (`src/windows.ts`): `\EduIntelligence\EnsureStack`.
+  - Runs per user with `InteractiveToken` and `LeastPrivilege`.
+  - Triggers: at sign-in (after a 1-minute delay) and every 6 hours. `StartWhenAvailable` is on, `IgnoreNew` prevents
+    overlapping runs, and the time limit is 30 minutes.
+  - The XML is generated with escaped paths and written as UTF-16 to a temporary folder, then registered with
+    `schtasks.exe /Create /XML … /F`. `execFile` is used, never a shell.
+- **New IPC channels** (11 in total; preload mirror tested):
+  - `stack:ensure` and `autostart:set(true)` each show a native confirmation dialog.
+  - `stack:choose` opens a native folder dialog and accepts the folder only if it contains both compose files.
+    It reads only `HTTP_PORT` from that folder's `.env`, and relaunches the app if the port changed.
+  - `autostart:get`.
+- **UI**:
+  - Settings has a *Background services* panel: stack folder, automatic start, Start services, Choose folder.
+  - The connection screen offers the same two actions.
+  - The tray has *Start services…*.
+- **Installer**: electron-builder 26 NSIS, per user, no elevation, installation folder selectable.
+  - The UI export ships as `resources/ui`. `npm run dist` refuses to build without it (`scripts/check-ui.mjs`).
+  - Uninstalling deletes the scheduled task unless the uninstall is part of an update (`build/installer.nsh`).
+    It keeps `%APPDATA%\EduIntelligence`, the stack folder and every Docker volume.
+- **Not done yet**:
+  - The installer is not code-signed.
+  - electron-builder brings moderate, build-time-only `minimatch` advisories; CI audits at `high`.
+
+Verified 2026-11-20:
+- 32 desktop tests pass. They cover the task XML, argument quoting, the `ensureStack` flows and the
+  `HTTP_PORT` parser.
+- `npm run dist` builds `EduIntelligence-Setup-0.1.0.exe`.
+- The packaged app passes `--self-test` (11-function API, sandbox, CSP).
+- The packaged `--ensure-stack` exits 2 with a log entry when no stack is configured.
+- The generated task XML parses as UTF-16 XML.
+
+Not exercised here, because each changes this PC: registering the real scheduled task, running the
+installer and uninstaller, and `compose up` against the local stack. That is Phase 7 on a clean Windows
+machine.

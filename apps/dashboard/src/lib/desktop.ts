@@ -242,6 +242,28 @@ export interface DesktopSettings {
   startMinimized: boolean;
   apiPort: number;
   stackConfigured: boolean;
+  stackDir: string | null;
+}
+
+export interface ServicesResult {
+  ok: boolean;
+  cancelled?: boolean;
+  message?: string;
+}
+
+export interface ChooseStackResult {
+  ok: boolean;
+  cancelled?: boolean;
+  error?: string;
+  stackDir?: string;
+}
+
+export interface AutostartState {
+  supported?: boolean;
+  enabled: boolean;
+  ok?: boolean;
+  cancelled?: boolean;
+  error?: string;
 }
 
 export interface WorkerActionResult {
@@ -258,6 +280,10 @@ export interface DesktopBridge {
   startWorker(): Promise<WorkerActionResult>;
   stopWorker(): Promise<WorkerActionResult>;
   hostMetrics(): Promise<HostMetrics>;
+  ensureStack(): Promise<ServicesResult>;
+  chooseStackFolder(): Promise<ChooseStackResult>;
+  getAutostart(): Promise<AutostartState>;
+  setAutostart(enabled: boolean): Promise<AutostartState>;
 }
 
 declare global {

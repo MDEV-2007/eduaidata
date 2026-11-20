@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, Monitor, Power, RefreshCw, Server, Wrench } from "lucide-react";
+import { Boxes, Download, Monitor, Power, RefreshCw, Server, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -13,6 +13,7 @@ import {
   QueryState,
   StatusText,
 } from "@/components/desktop/kit";
+import { ServicesActions } from "@/components/desktop/services";
 import { cn } from "@/components/ui";
 import {
   SYNC_KIND,
@@ -99,18 +100,54 @@ function AppSettings() {
         disabled={save.isPending}
         onChange={(v) => save.mutate({ startMinimized: v })}
       />
-      <div className="pt-3">
-        <KeyValues
-          rows={[
-            ["Local API port", `127.0.0.1:${settings.data.apiPort}`],
-            ["Stack folder", settings.data.stackConfigured ? "configured" : "not configured"],
-          ]}
-        />
-        <p className="mt-2 text-xs text-zinc-500">
-          The stack folder and API port are set by the installer, not from this screen, because they decide which
-          programs the app starts.
-        </p>
-      </div>
+    </div>
+  );
+}
+
+function BackgroundServices() {
+  const queryClient = useQueryClient();
+  const b = bridge();
+  const settings = useQuery({
+    queryKey: ["bridge", "settings"],
+    queryFn: () => b!.getSettings(),
+    enabled: b !== null,
+  });
+  const autostart = useQuery({
+    queryKey: ["bridge", "autostart"],
+    queryFn: () => b!.getAutostart(),
+    enabled: b !== null,
+  });
+  const [error, setError] = useState<string | null>(null);
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) => b!.setAutostart(enabled),
+    onSuccess: (r) => {
+      setError(r.ok || r.cancelled ? null : (r.error ?? "Failed."));
+      void queryClient.invalidateQueries({ queryKey: ["bridge", "autostart"] });
+    },
+  });
+  if (!b) return <p className="text-sm text-zinc-500">Available in the desktop app.</p>;
+  if (!settings.data) return <QueryState isPending={settings.isPending} error={settings.error} />;
+  return (
+    <div className="space-y-4">
+      <KeyValues
+        rows={[
+          ["Stack folder", <span key="d" className="break-all font-mono text-xs">{settings.data.stackDir ?? "not configured"}</span>],
+          ["Local API", `127.0.0.1:${settings.data.apiPort} (HTTP_PORT of the stack)`],
+        ]}
+      />
+      <Toggle
+        label="Start the services automatically"
+        hint="A Windows scheduled task for your account starts the existing containers after sign-in and every 6 hours. No administrator rights; nothing is built or deleted."
+        checked={autostart.data?.enabled ?? false}
+        disabled={!autostart.data?.supported || toggle.isPending || !settings.data.stackConfigured}
+        onChange={(v) => toggle.mutate(v)}
+      />
+      {error ? <Notice tone="bad">{error}</Notice> : null}
+      <ServicesActions />
+      <p className="text-xs text-zinc-500">
+        Docker Desktop must start by itself as well: enable “Start Docker Desktop when you sign in” in its settings.
+        The folder is chosen in a Windows dialog; the page never supplies a path.
+      </p>
     </div>
   );
 }
@@ -187,6 +224,10 @@ export default function SettingsPage() {
       <div className="grid grid-cols-12 gap-4">
         <Panel title="Desktop app" icon={<Monitor className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <AppSettings />
+        </Panel>
+
+        <Panel title="Background services" icon={<Boxes className="size-3.5" />} className="col-span-12 lg:col-span-6">
+          <BackgroundServices />
         </Panel>
 
         <Panel title="Synchronization" icon={<RefreshCw className="size-3.5" />} className="col-span-12 lg:col-span-6">
