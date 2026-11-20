@@ -30,16 +30,14 @@ three separate organizations and is never mixed with it.
 cd /opt/ilmildizi
 git log -1 --format=%h                               # must contain django-test-bot 0653503 (PR #6)
 curl -s https://ilmildizi.uz/api/eduexport/v1/manifest   # now: {"detail": "not found"} (export off)
-curl -fsSLo /root/eduexport-server-setup.sh \
-  https://raw.githubusercontent.com/MDEV-2007/eduaidata/main/scripts/eduexport-server-setup.sh
+# first, from the owner's PC (private repo): scp scripts/eduexport-server-setup.sh root@<server>:/root/
 sh /root/eduexport-server-setup.sh --allowed-ips <PUBLIC_IP>     # or omit --allowed-ips
 docker compose exec -T web python manage.py showmigrations --plan | grep '\[ \]' || echo "no pending migrations"
 docker compose up -d --build --no-deps web && docker compose exec nginx nginx -s reload
 curl -s -o /dev/null -w '%{http_code}\n' https://ilmildizi.uz/api/eduexport/v1/manifest   # 401 = enabled, unsigned refused
 ```
 
-(The raw URL needs the repository to be readable from the server; otherwise copy the script
-with `scp`.) The script edits `.env` (backup kept), creates the pseudonym secret once, and writes
+The script edits `.env` (backup kept), creates the pseudonym secret once, and writes
 `key_id:secret` only to `/root/eduexport-handover.txt` (mode 600). A `404` after deploy means the
 running image lacks the manifest endpoint: stop and redeploy `main`.
 
