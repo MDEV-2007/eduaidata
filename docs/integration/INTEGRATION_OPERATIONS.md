@@ -27,6 +27,16 @@ Desktop operations in general: [../DESKTOP_OPERATIONS.md](../DESKTOP_OPERATIONS.
 | cursor_ahead | 409 | no | source DB restored: verify, then audited `eduintel sync reset` (re-snapshot) |
 | invalid_response | malformed body | no | contract mismatch: compare manifest and contracts |
 
+## Read-only probe
+
+`eduintel sync probe [--limit 100]` checks the configured source without importing anything:
+manifest compatibility, then one page of `labels`, `assessment_attempts` and
+`question_responses` validated in memory against the active contracts (unknown fields,
+types, quality rules, PII detectors, fields that must stay empty). The report contains
+counts only. A real source is refused while `EI_EDUEXPORT_REAL_DATA_APPROVED` is off; a real
+probe writes one audit entry. `--simulator --source <synthetic id>` probes the built-in
+simulator. Exit code 0 = no problems, 1 = problems found, 3 = refused.
+
 ## Sync failure runbook
 
 1. Open the failed run: the step and error say which dataset and why.

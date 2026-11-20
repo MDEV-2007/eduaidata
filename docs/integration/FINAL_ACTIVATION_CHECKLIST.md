@@ -43,4 +43,9 @@ Evidence for technical items: [INTEGRATION_TEST_REPORT.md](INTEGRATION_TEST_REPO
 3. Issue a key; set `EDUEXPORT_KEYS` (IlmIldizi) and `EI_EDUEXPORT_*` (EduIntelligence).
 4. Approve the real contracts with the recorded legal basis.
 5. Set `EI_EDUEXPORT_REAL_DATA_APPROVED=true`; recreate api + worker.
-6. One **manual** run; verify counts, rejects, duplicates, no PII; only then enable the scheduler.
+6. **Probe first** (nothing is imported): `docker compose exec api eduintel sync probe --limit 100`
+   (or `scripts\dev.ps1 probe`). It reads the manifest and one page per dataset, validates them
+   in memory and prints counts only; the run is audited (`sync.probe`). Continue only if it
+   reports no problems: no unknown fields, no PII hits, no rule rejections, `age_band` and
+   `region_code` empty.
+7. One **manual** run; verify counts, rejects, duplicates, no PII; only then enable the scheduler.

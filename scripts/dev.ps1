@@ -14,6 +14,10 @@
           on 127.0.0.1:8125. Never the stack's ClickHouse or the "eduintel_test" database.
   demo    Pull a SYNTHETIC data source from the built-in simulator into the local stack.
           Without -Source it only lists the synthetic sources (read-only).
+  probe   Read-only first contact with an export source: manifest + one small page per
+          dataset, validated in memory, nothing imported. -Source <id> probes the built-in
+          simulator against a synthetic source; without it the configured source is probed
+          (refused while real-data approval is off). Needs an api image that has the command.
   down    Stop the stack's containers. Volumes (databases, models) are never removed; the
           test ClickHouse on 8125 is left running.
 
@@ -24,13 +28,14 @@
 #>
 param(
   [Parameter(Mandatory = $true, Position = 0)]
-  [ValidateSet("up", "status", "test", "demo", "down")]
+  [ValidateSet("up", "status", "test", "demo", "probe", "down")]
   [string]$Command,
   [switch]$Build,
   [switch]$DryRun,
   [string]$Source,
   [int]$Learners = 120,
   [int]$Months = 3,
+  [int]$Limit = 100,
   [string]$Pytest = ""
 )
 
@@ -176,6 +181,14 @@ switch ($Command) {
     }
     Write-Step "Synthetic sync demo into source $Source ($Learners learners, $Months months)"
     docker compose @ComposeArgs exec -T api eduintel sync demo --source $Source --learners $Learners --months $Months
+    exit $LASTEXITCODE
+  }
+  "probe" {
+    Assert-Docker
+    $probeArgs = @("sync", "probe", "--limit", "$Limit")
+    if ($Source) { $probeArgs += @("--simulator", "--source", $Source) }
+    Write-Step "Read-only probe (nothing is imported)"
+    docker compose @ComposeArgs exec -T api eduintel @probeArgs
     exit $LASTEXITCODE
   }
   "down" {
