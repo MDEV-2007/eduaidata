@@ -1,5 +1,11 @@
 # IlmIldizi → EduIntelligence go-live runbook
 
+> **Superseded** for production credentials and deployment by
+> [integration/PRODUCTION_CONFIGURATION.md](integration/PRODUCTION_CONFIGURATION.md). In
+> particular, the web container reads `backend/.env` (not the root `.env`), and production may
+> run a candidate image through an override file, so do not rebuild `web` to load credentials.
+> The legal gate below still applies.
+
 State (2026-11-18): everything is prepared up to the real-data switch.
 
 | Step | Status |
