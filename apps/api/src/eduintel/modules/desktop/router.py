@@ -87,6 +87,32 @@ async def jobs(
     return {"items": [service.run_dict(r) for r in runs]}
 
 
+@router.get("/jobs/{run_id}")
+async def job_detail(
+    run_id: uuid.UUID, principal: PrincipalDep, session: SessionDep
+) -> dict[str, Any]:
+    """One run with its events (oldest first) and the step progress derived from them."""
+    _require_admin(principal)
+    run = await session.get(JobRun, run_id)
+    if run is None:
+        raise NotFoundError("Job run not found")
+    newest = (
+        await session.scalars(
+            select(JobEvent)
+            .where(JobEvent.run_id == run_id)
+            .order_by(JobEvent.id.desc())
+            .limit(service.RUN_EVENT_LIMIT)
+        )
+    ).all()
+    events = list(reversed(newest))
+    return {
+        "run": service.run_dict(run),
+        "progress": service.run_progress(run, events),
+        "events": [service.event_dict(e) for e in events],
+        "truncated": len(newest) == service.RUN_EVENT_LIMIT,
+    }
+
+
 @router.get("/events")
 async def events(
     principal: PrincipalDep,

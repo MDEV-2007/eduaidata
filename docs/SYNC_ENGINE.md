@@ -105,6 +105,13 @@ nullable `source_revision` column (additive).
 An empty change page still advances the cursor (all touched attempts may be ineligible).
 Re-running is idempotent (`tests/test_sync.py::test_change_feed_applies_corrections_and_invalidations`).
 
+## Progress
+
+`sync_source(..., progress=callback)` reports `sync.step.started`, `sync.batch` (after each
+committed batch), `sync.step.finished` and `sync.step.failed`, with step names and counts only.
+The scheduler stores them as `job_events` on the run; the desktop app reads them through
+`GET /api/v1/desktop/jobs/{id}`. A failing reporter never affects the sync.
+
 ## Configuration
 
 ```

@@ -6,6 +6,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { isConnectivityError } from "@/lib/connection";
 
 // --- API types (apps/api/src/eduintel/modules/desktop) ---------------------------------
 
@@ -41,6 +42,25 @@ export interface JobEvent {
   event: string;
   run_id: string | null;
   details: Record<string, unknown>;
+}
+
+export type StepState = "running" | "done" | "failed" | "stopped";
+
+export interface RunStep {
+  step: string;
+  state: StepState;
+  records: number;
+  batches: number;
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface RunDetail {
+  run: JobRun;
+  progress: { steps: RunStep[]; current_step: string | null; records: number };
+  events: JobEvent[];
+  truncated: boolean;
 }
 
 export interface DesktopStatus {
@@ -112,6 +132,12 @@ export interface SyncStateRow {
 
 export const SYNC_KIND = "eduexport_sync";
 export const POLL_MS = 15_000;
+/** Polling while a job is queued or running. */
+export const ACTIVE_POLL_MS = 2_000;
+
+export function isActive(status: RunStatus): boolean {
+  return status === "queued" || status === "running";
+}
 
 /** Human explanation of each gate reason (keys come from modules/scheduler). */
 export function gateReason(reason: string): string {
@@ -135,7 +161,14 @@ export function useDesktopStatus() {
   return useQuery({
     queryKey: ["desktop", "status"],
     queryFn: () => api<DesktopStatus>("/desktop/status"),
-    refetchInterval: POLL_MS,
+    // While the API is unreachable the shell's reconnect loop drives the retries.
+    retry: (count, error) => !isConnectivityError(error) && count < 2,
+    refetchInterval: (query) =>
+      isConnectivityError(query.state.error) && query.state.status === "error"
+        ? false
+        : (query.state.data?.jobs.active.length ?? 0) > 0
+          ? ACTIVE_POLL_MS
+          : POLL_MS,
   });
 }
 
@@ -152,7 +185,21 @@ export function useJobs(kind?: string, limit = 50) {
     queryKey: ["desktop", "jobs", kind ?? "all", limit],
     queryFn: async () =>
       (await api<{ items: JobRun[] }>("/desktop/jobs", { query: { kind, limit } })).items,
-    refetchInterval: POLL_MS,
+    refetchInterval: (query) =>
+      query.state.data?.some((r) => isActive(r.status)) ? ACTIVE_POLL_MS : POLL_MS,
+  });
+}
+
+/** One run with its step progress; polls quickly while the run is active. */
+export function useJobDetail(runId: string | null) {
+  return useQuery({
+    queryKey: ["desktop", "job", runId],
+    queryFn: () => api<RunDetail>(`/desktop/jobs/${runId}`),
+    enabled: runId !== null,
+    refetchInterval: (query) => {
+      const run = query.state.data?.run;
+      return run && isActive(run.status) ? ACTIVE_POLL_MS : false;
+    },
   });
 }
 

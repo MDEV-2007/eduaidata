@@ -66,9 +66,28 @@ async def test_full_then_incremental_sync(
     attempts = len(sim.data["assessment_attempts"])
     responses = len(sim.data["question_responses"])
     client = _client(sim)
+    reported: list[tuple[str, dict[str, Any]]] = []
+
+    async def progress(event: str, details: dict[str, Any]) -> None:
+        reported.append((event, details))
+        if event == "sync.batch" and len(reported) == 3:
+            raise RuntimeError("reporter down")  # must not affect the sync
+
     results = _by(
-        await sync_source(deps, client, platform.source, page_size=400, batch_records=2000)
+        await sync_source(
+            deps, client, platform.source, page_size=400, batch_records=2000, progress=progress
+        )
     )
+    started = [d["step"] for e, d in reported if e == "sync.step.started"]
+    finished = {d["step"]: d for e, d in reported if e == "sync.step.finished"}
+    assert started[:3] == ["labels", "assessment_attempts", "question_responses"]
+    assert set(started) == set(finished)
+    assert finished["question_responses"]["records"] == responses
+    batches = [d for e, d in reported if e == "sync.batch" and d["step"] == "question_responses"]
+    assert len(batches) == finished["question_responses"]["batches"] > 1
+    # Only step names and counts are reported, never record contents.
+    allowed = {"step", "records", "batches", "complete", "error"}
+    assert all(set(d) <= allowed for _, d in reported)
     assert all(r.error is None for r in results.values()), results
     assert results["assessment_attempts"].records == attempts
     assert results["question_responses"].records == responses

@@ -17,8 +17,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { cn } from "@/components/ui";
+import { ConnectionBanner, ConnectionScreen } from "@/components/desktop/connection";
 import { Dot, type Tone } from "@/components/desktop/kit";
 import { ApiError, api } from "@/lib/api";
+import { isConnectivityError } from "@/lib/connection";
 import { useDesktopStatus } from "@/lib/desktop";
 import { formatRole, useMe } from "@/lib/session";
 
@@ -49,7 +51,11 @@ function WorkerBadge() {
         : state === "stopped"
           ? "warn"
           : "idle";
-  const label = status.error ? "API unreachable" : state ? `Worker ${state}` : "Checking…";
+  const label = status.error
+    ? isConnectivityError(status.error)
+      ? "Reconnecting…"
+      : "API error"
+    : state ? `Worker ${state}` : "Checking…";
   return (
     <span className="inline-flex items-center gap-2 text-xs text-zinc-400">
       <Dot tone={tone} />
@@ -62,7 +68,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = normalize(usePathname());
   const queryClient = useQueryClient();
-  const { data: me, error, isPending } = useMe();
+  const { data: me, error, isPending, errorUpdateCount, refetch } = useMe();
   const unauthenticated = error instanceof ApiError && error.status === 401;
 
   useEffect(() => {
@@ -78,16 +84,15 @@ export function DesktopShell({ children }: { children: ReactNode }) {
     }
   }
 
-  if (isPending || unauthenticated) {
+  // A refetch of a query without data goes back to "pending"; once it has failed, keep the
+  // connection screen (and its reconnect loop) mounted instead of flashing "Loading".
+  if (unauthenticated || (isPending && errorUpdateCount === 0)) {
     return <div className="p-8 text-sm text-zinc-500">Loading…</div>;
   }
   if (!me) {
-    return (
-      <div className="p-8 text-sm text-rose-300">
-        The local EduIntelligence API is not reachable. Check that Docker Desktop and the stack are running.
-      </div>
-    );
+    return <ConnectionScreen error={error} retry={refetch} />;
   }
+
   const roles = [...new Set(me.user.role_assignments.map((g) => formatRole(g.role)))];
 
   return (
@@ -146,7 +151,10 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             Sign out
           </button>
         </header>
-        <main className="flex-1 overflow-y-auto px-6 py-6">{children}</main>
+        <main className="flex-1 overflow-y-auto px-6 py-6">
+          <ConnectionBanner />
+          {children}
+        </main>
       </div>
     </div>
   );

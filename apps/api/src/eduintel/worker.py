@@ -36,6 +36,7 @@ from eduintel.modules.jobs.models import RunTrigger
 from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.ml.service import TrainingDeps, train_model
 from eduintel.modules.scheduler import service as scheduler
+from eduintel.modules.sync.engine import Progress
 from eduintel.modules.sync.runner import run_configured
 from eduintel.modules.warehouse.gold import get_async_client
 
@@ -206,8 +207,8 @@ async def prune_job_events(ctx: dict[str, Any]) -> None:
 
 
 def _sync_runner(ctx: dict[str, Any]) -> scheduler.SyncRunner:
-    async def run() -> list[dict[str, Any]]:
-        return await run_configured(ctx["deps"])
+    async def run(progress: Progress) -> list[dict[str, Any]]:
+        return await run_configured(ctx["deps"], progress)
 
     return run
 

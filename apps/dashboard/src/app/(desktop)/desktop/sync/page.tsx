@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, History, Lock, Pause, Play, PlayCircle, Table2 } from "lucide-react";
+import { Activity, CalendarClock, History, Lock, Pause, Play, PlayCircle, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -17,13 +17,16 @@ import {
   StatusText,
   runTone,
 } from "@/components/desktop/kit";
+import { RunProgress } from "@/components/desktop/run";
 import { ApiError, api } from "@/lib/api";
 import {
   SYNC_KIND,
   count,
+  isActive,
   gateReason,
   localTime,
   relative,
+  useDesktopStatus,
   useJobs,
   useScheduler,
   useSyncStates,
@@ -33,7 +36,15 @@ import { can, useMe } from "@/lib/session";
 
 const INTERVALS = [12, 24, 48, 72, 168];
 
-function ScheduleControls({ state, canManage }: { state: SchedulerState; canManage: boolean }) {
+function ScheduleControls({
+  state,
+  canManage,
+  onQueued,
+}: {
+  state: SchedulerState;
+  canManage: boolean;
+  onQueued: (runId: string) => void;
+}) {
   const queryClient = useQueryClient();
   const [message, setMessage] = useState<{ tone: "ok" | "bad" | "warn"; text: string } | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["desktop"] });
@@ -51,8 +62,9 @@ function ScheduleControls({ state, canManage }: { state: SchedulerState; canMana
   const run = useMutation({
     mutationFn: () =>
       api<{ run_id: string }>(`/desktop/scheduler/${SYNC_KIND}/run`, { method: "POST" }),
-    onSuccess: () => {
-      setMessage({ tone: "ok", text: "Manual run queued. Progress appears in the history below." });
+    onSuccess: (body) => {
+      setMessage({ tone: "ok", text: "Manual run queued. Its progress is shown under Run progress." });
+      onQueued(body.run_id);
       void refresh();
     },
     onError: (e) => {
@@ -120,6 +132,10 @@ export default function SyncPage() {
   const states = useSyncStates();
   const state = scheduler.data?.find((k) => k.kind === SYNC_KIND);
   const canManage = can(me.data, "system:manage");
+  const status = useDesktopStatus();
+  const [selected, setSelected] = useState<string | null>(null);
+  // Follow the active run, else the newest one, unless the user picked a run.
+  const shownRun = selected ?? jobs.data?.find((r) => isActive(r.status))?.id ?? jobs.data?.[0]?.id ?? null;
 
   return (
     <>
@@ -157,7 +173,7 @@ export default function SyncPage() {
                 ]}
               />
             </div>
-            <ScheduleControls state={state} canManage={canManage} />
+            <ScheduleControls state={state} canManage={canManage} onQueued={setSelected} />
           </Panel>
 
           <Panel title="Approval gate" icon={<Lock className="size-3.5" />} className="col-span-12 lg:col-span-5">
@@ -187,6 +203,24 @@ export default function SyncPage() {
             )}
           </Panel>
 
+          <Panel
+            title="Run progress"
+            icon={<Activity className="size-3.5" />}
+            className="col-span-12"
+            action={
+              selected ? (
+                <button type="button" onClick={() => setSelected(null)} className="text-xs text-emerald-400 hover:underline">
+                  Follow latest run
+                </button>
+              ) : null
+            }
+          >
+            {shownRun ? (
+              <RunProgress key={shownRun} runId={shownRun} worker={status.data?.worker.state} />
+            ) : (
+              <p className="text-sm text-zinc-500">No run recorded yet.</p>
+            )}
+          </Panel>
           <Panel title="Checkpoints" icon={<Table2 className="size-3.5" />} className="col-span-12">
             <QueryState isPending={states.isPending} error={states.error} />
             {states.data ? (
@@ -236,9 +270,16 @@ export default function SyncPage() {
                     : [];
                   const imported = datasets.reduce((n, d) => n + (d.records ?? 0), 0);
                   return (
-                    <tr key={run.id}>
+                    <tr key={run.id} className={run.id === shownRun ? "bg-white/[0.04]" : undefined}>
                       <DTd>
-                        <Pill tone={runTone(run.status)}>{run.status}</Pill>
+                        <button
+                          type="button"
+                          onClick={() => setSelected(run.id)}
+                          aria-label={`Show progress of the run started ${localTime(run.started_at ?? run.created_at)}`}
+                          className="rounded hover:ring-1 hover:ring-white/20"
+                        >
+                          <Pill tone={runTone(run.status)}>{run.status}</Pill>
+                        </button>
                       </DTd>
                       <DTd>{run.trigger}</DTd>
                       <DTd>{localTime(run.started_at ?? run.created_at)}</DTd>

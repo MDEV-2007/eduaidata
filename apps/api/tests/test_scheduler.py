@@ -19,6 +19,7 @@ from eduintel.modules.identity.rbac import Role
 from eduintel.modules.jobs import service as jobs
 from eduintel.modules.jobs.models import (
     ACTIVE_STATUSES,
+    JobEvent,
     JobRun,
     RunStatus,
     RunTrigger,
@@ -38,8 +39,10 @@ class FakeRunner:
         self.calls = 0
         self.fail = fail
 
-    async def __call__(self) -> list[dict[str, Any]]:
+    async def __call__(self, progress: Any) -> list[dict[str, Any]]:
         self.calls += 1
+        await progress("sync.step.started", {"step": "assessment_attempts"})
+        await progress("sync.batch", {"step": "assessment_attempts", "batches": 1, "records": 3})
         if self.fail:
             raise RuntimeError("source unavailable (synthetic)")
         return [{"dataset": "assessment_attempts", "records": 3, "error": None}]
@@ -122,6 +125,15 @@ async def test_two_day_interval_and_missed_run_recovery(
     assert state.next_run_at - state.last_success_at == timedelta(hours=48)
     run = await _run(db, first.run_id)
     assert run.trigger == "schedule" and run.result["gate"]["allowed"] is True
+    async with db.sessionmaker() as session:
+        steps = list(
+            await session.scalars(
+                select(JobEvent.event)
+                .where(JobEvent.run_id == first.run_id, JobEvent.event.like("sync.%"))
+                .order_by(JobEvent.id)
+            )
+        )
+    assert steps == ["sync.step.started", "sync.batch"]  # progress lands on the run
 
     # Ticks before the due time do nothing, including one just before it.
     for later in (timedelta(minutes=10), timedelta(hours=47, minutes=59)):

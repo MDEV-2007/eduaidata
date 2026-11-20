@@ -30,12 +30,13 @@ from eduintel.core.config import Settings
 from eduintel.modules.data_sources.models import ContractStatus, DataContract, DataSource
 from eduintel.modules.jobs import service as jobs
 from eduintel.modules.jobs.models import RunStatus, RunTrigger, SchedulerState
-from eduintel.modules.sync.engine import RECORD_DATASETS
+from eduintel.modules.sync.engine import RECORD_DATASETS, Progress
 
 logger = logging.getLogger(__name__)
 
 Sessionmaker = async_sessionmaker[AsyncSession]
-SyncRunner = Callable[[], Awaitable[list[dict[str, Any]]]]
+# The runner receives a reporter that records step progress as events on the run.
+SyncRunner = Callable[[Progress], Awaitable[list[dict[str, Any]]]]
 
 SYNC_KIND = "eduexport_sync"
 KINDS = (SYNC_KIND,)
@@ -200,6 +201,16 @@ async def _settle(
         await session.commit()
 
 
+def _progress_reporter(sessionmaker: Sessionmaker, kind: str, tracked: dict[str, Any]) -> Progress:
+    run_id = uuid.UUID(tracked["run_id"])
+
+    async def report(event: str, details: dict[str, Any]) -> None:
+        level = "warning" if event.endswith("failed") or details.get("error") else "info"
+        await jobs.record_event(sessionmaker, level, kind, event, run_id=run_id, details=details)
+
+    return report
+
+
 async def execute(
     sessionmaker: Sessionmaker,
     settings: Settings,
@@ -237,7 +248,7 @@ async def execute(
         ) as tracked:
             result = tracked
             result["gate"] = gate.as_dict()
-            result["datasets"] = await runner()
+            result["datasets"] = await runner(_progress_reporter(sessionmaker, kind, tracked))
     except jobs.JobAlreadyRunningError:
         return None, "busy"
     except Exception:

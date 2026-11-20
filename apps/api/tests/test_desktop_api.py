@@ -131,3 +131,36 @@ async def test_sync_states_show_cursor_preview_and_contract(
     assert row["contract_version"] == contract["version"] and row["is_synthetic"] is True
     status = (await admin.get("/api/v1/desktop/status")).json()
     assert status["storage"] == {"object_store": "local", "event_retention_days": 30}
+
+
+async def test_job_detail_derives_step_progress(
+    db: Database, make_user: MakeUser, login_as: LoginAs
+) -> None:
+    admin = await login_as(await make_user((Role.PLATFORM_ADMIN, None), mfa=True))
+    kind = f"k_{uuid.uuid4().hex[:8]}"
+    run_id = await jobs.start_run(db.sessionmaker, kind, RunTrigger.MANUAL)
+
+    async def event(name: str, **details: object) -> None:
+        await jobs.record_event(db.sessionmaker, "info", kind, name, run_id=run_id, details=details)
+
+    await event("sync.step.started", step="labels")
+    await event("sync.step.finished", step="labels", records=4, batches=1, complete=True)
+    await event("sync.step.started", step="assessment_attempts")
+    await event("sync.batch", step="assessment_attempts", batches=2, records=900)
+
+    body = (await admin.get(f"/api/v1/desktop/jobs/{run_id}")).json()
+    assert body["run"]["status"] == "running"
+    progress = body["progress"]
+    assert [(s["step"], s["state"]) for s in progress["steps"]] == [
+        ("labels", "done"),
+        ("assessment_attempts", "running"),
+    ]
+    assert progress["current_step"] == "assessment_attempts" and progress["records"] == 904
+    assert body["events"][0]["event"] == "run.started"  # oldest first
+
+    await jobs.finish_run(db.sessionmaker, run_id, RunStatus.INTERRUPTED, error="cancelled")
+    ended = (await admin.get(f"/api/v1/desktop/jobs/{run_id}")).json()["progress"]
+    assert ended["steps"][1]["state"] == "stopped" and ended["current_step"] is None
+
+    assert (await admin.get(f"/api/v1/desktop/jobs/{uuid.uuid4()}")).status_code == 404
+    assert (await admin.get("/api/v1/desktop/jobs/not-a-uuid")).status_code == 422

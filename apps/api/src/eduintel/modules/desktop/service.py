@@ -19,7 +19,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from eduintel.core.config import Settings
 from eduintel.modules.data_sources.models import ContractStatus, DataContract, DataSource
-from eduintel.modules.jobs.models import JobEvent, JobRun, RunStatus, WorkerHeartbeat
+from eduintel.modules.jobs.models import (
+    ACTIVE_STATUSES,
+    JobEvent,
+    JobRun,
+    RunStatus,
+    WorkerHeartbeat,
+)
 from eduintel.modules.jobs.service import EVENT_RETENTION
 from eduintel.modules.ml.models import ModelVersion
 from eduintel.modules.operations.router import read_backup_snapshot
@@ -223,6 +229,59 @@ def event_dict(event: JobEvent) -> dict[str, Any]:
         "event": event.event,
         "run_id": str(event.run_id) if event.run_id else None,
         "details": event.details,
+    }
+
+
+RUN_EVENT_LIMIT = 500
+
+
+def _count(value: Any) -> int:
+    return value if isinstance(value, int) and value >= 0 else 0
+
+
+def run_progress(run: JobRun, events: list[JobEvent]) -> dict[str, Any]:
+    """Step list derived from a run's ``sync.*`` events (oldest first).
+
+    A step still "running" when the run itself has ended is reported as "stopped".
+    """
+    steps: dict[str, dict[str, Any]] = {}
+    for event in events:
+        details = event.details or {}
+        name = details.get("step")
+        if not event.event.startswith("sync.") or not isinstance(name, str):
+            continue
+        step = steps.setdefault(
+            name,
+            {
+                "step": name,
+                "state": "running",
+                "records": 0,
+                "batches": 0,
+                "error": None,
+                "started_at": _iso(event.ts),
+                "finished_at": None,
+            },
+        )
+        if event.event in ("sync.batch", "sync.step.finished"):
+            step["records"] = _count(details.get("records"))
+            step["batches"] = _count(details.get("batches"))
+        if event.event in ("sync.step.finished", "sync.step.failed"):
+            error = details.get("error")
+            step["error"] = error if isinstance(error, str) else None
+            step["state"] = "failed" if step["error"] else "done"
+            step["finished_at"] = _iso(event.ts)
+    active = run.status in ACTIVE_STATUSES
+    current = None
+    for step in steps.values():
+        if step["state"] == "running":
+            if active:
+                current = step["step"]
+            else:
+                step["state"] = "stopped"
+    return {
+        "steps": list(steps.values()),
+        "current_step": current,
+        "records": sum(s["records"] for s in steps.values()),
     }
 
 

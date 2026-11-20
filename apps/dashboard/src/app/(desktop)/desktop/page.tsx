@@ -23,8 +23,22 @@ import {
   useDesktopStatus,
   useHost,
   useScheduler,
+  useJobDetail,
 } from "@/lib/desktop";
 import { MODEL_TASK_LABEL, type ModelTask } from "@/lib/ml";
+
+/** The step an active run is on, from its progress events. */
+function CurrentStep({ runId }: { runId: string }) {
+  const detail = useJobDetail(runId);
+  const progress = detail.data?.progress;
+  if (!progress) return null;
+  return (
+    <p className="text-xs text-zinc-500">
+      {progress.current_step ? `Step: ${progress.current_step} · ` : ""}
+      {count(progress.records)} records imported
+    </p>
+  );
+}
 
 function serviceTone(healthy: boolean | undefined): Tone {
   return healthy === undefined ? "idle" : healthy ? "ok" : "bad";
@@ -157,12 +171,15 @@ export default function OverviewPage() {
             ) : (
               <ul className="space-y-2">
                 {s.jobs.active.map((run) => (
-                  <li key={run.id} className="flex items-center justify-between text-sm">
-                    <span className="font-mono text-zinc-200">{run.kind}</span>
-                    <span className="flex items-center gap-2">
-                      <Pill tone={runTone(run.status)}>{run.status}</Pill>
-                      <span className="text-xs text-zinc-500">{relative(run.started_at ?? run.created_at)}</span>
-                    </span>
+                  <li key={run.id} className="space-y-1 text-sm">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-zinc-200">{run.kind}</span>
+                      <span className="flex items-center gap-2">
+                        <Pill tone={runTone(run.status)}>{run.status}</Pill>
+                        <span className="text-xs text-zinc-500">{relative(run.started_at ?? run.created_at)}</span>
+                      </span>
+                    </div>
+                    <CurrentStep runId={run.id} />
                   </li>
                 ))}
               </ul>

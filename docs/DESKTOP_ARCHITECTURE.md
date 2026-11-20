@@ -447,3 +447,44 @@ no console errors after the prefetch fix; Electron self-test passes with the wor
 
 Known limits: platform console pages keep the light theme; the Analytics page links to the
 existing analytics instead of re-implementing them (by design).
+
+## 14. Phase 5 status (2026-11-20, same branch)
+
+Worker integration: live job progress, reconnection and error states.
+
+- **Progress.** `sync_source(..., progress=)` reports `sync.step.started`,
+  `sync.batch` (after each committed batch), `sync.step.finished` and `sync.step.failed`.
+  Details hold step names and counts only, never record contents. A failing reporter is
+  logged and ignored; it cannot affect the sync. The scheduler passes a reporter that
+  stores these as `job_events` on the run (`warning` level for failed steps), so progress
+  survives restarts and needs no new table.
+- **Run detail.** `GET /api/v1/desktop/jobs/{id}` (AUDIT_READ) returns the run, its events
+  (oldest first, newest 500) and the step list derived from them. A step still running
+  when the run has ended is reported as `stopped`.
+- **UI polling.** The status, job list and run detail poll every 2 s while a run is queued or
+  running, and every 15 s otherwise. Synchronization has a *Run progress* panel. It follows
+  the active or newest run, or a run picked from the history, and shows steps, records,
+  batches, durations, errors and events. Overview shows the current step.
+- **Error states.**
+  - A queued run while the worker is not running.
+  - No heartbeat for 3 minutes, with an explanation of the automatic recovery.
+  - A run blocked by the gate, with its reasons.
+  - Redis, ClickHouse or PostgreSQL unhealthy, shown as a banner on every page.
+- **Reconnection.** A 502/503/504 answer or a failed `fetch` counts as "unreachable". Other
+  answers (403, 409, 500) are shown as errors.
+  - While the API is unreachable, a single loop re-checks it every 2 s for the first 30 s,
+    then every 5 s up to 2 min, then every 15 s. "Retry now" checks at once.
+  - Once the API answers again, all queries are refreshed.
+  - The likely cause comes from the Docker stack seen through the bridge: Docker not
+    running, stack folder not configured, stack not started, or the postgres, api or nginx
+    container stopped, starting or unhealthy.
+  - Before sign-in data exists, a full connection screen replaces the workstation. Later
+    outages show a banner and keep the last values, with their time.
+  - A 401 after reconnecting re-checks the session; if the session has ended, the user is
+    sent to sign-in.
+
+Verified 2026-11-20 against a throwaway API on the test database (synthetic run and events):
+live step progress; banner, countdown and diagnosis while the API was stopped; automatic
+recovery without reload, including a run created during the outage; the connection screen
+at startup recovering by itself. A bug found in that check is fixed: the screen fell back to
+"Loading" on each retry.
