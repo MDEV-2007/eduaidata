@@ -32,11 +32,63 @@ No real data has been imported.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/BACKLOG.md](docs/BACKLOG.md).
 
-## Quick start (local)
+## Quick start (Windows 11, PowerShell)
+
+EduIntelligence runs locally on a Windows 11 PC; it is never deployed to the IlmIldizi
+server. Real-data sync stays off (`EI_EDUEXPORT_REAL_DATA_APPROVED=false`).
+
+Requirements: Docker Desktop (WSL 2 backend), Git, Python 3.12, Node.js 24,
+[uv](https://docs.astral.sh/uv/). Install uv once (then open a new terminal):
+
+```powershell
+winget install --id astral-sh.uv -e
+```
+
+First start:
+
+```powershell
+cd C:\EduIntelligence\stack                      # your clone of this repository
+Copy-Item .env.example .env                      # then replace every CHANGE_ME in .env
+notepad .env                                     # check EI_BACKUP_HOST_DIR / EI_KEYRING_HOST_DIR drive
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 up -Build
+docker compose exec api eduintel create-superadmin --email you@example.com --name "Your Name"
+```
+
+`scripts\dev.ps1` always uses `docker-compose.yml` + `docker-compose.dev.yml` +
+`docker-compose.desktop.yml`, so the API listens on `127.0.0.1:HTTP_PORT` only. Running plain
+`docker compose up` with the base file alone publishes it on every interface — avoid that.
+
+| Command | What it does |
+|---|---|
+| `scripts\dev.ps1 up` (`-Build` to rebuild, `-DryRun` to preview) | start the stack, wait for the API, show status |
+| `scripts\dev.ps1 status` | containers, localhost binding, real-data / MFA flags (booleans only) |
+| `scripts\dev.ps1 test` (`-Pytest "tests/test_sync.py"`) | API tests on isolated databases (below) |
+| `scripts\dev.ps1 demo` / `demo -Source <id>` | list synthetic sources / pull one from the built-in simulator |
+| `scripts\dev.ps1 down` | stop containers; volumes and data are kept |
+
+Open http://localhost:8080 (port from `HTTP_PORT`). By default the super admin must enroll
+TOTP MFA on first login. The desktop app: [docs/DESKTOP_INSTALLATION.md](docs/DESKTOP_INSTALLATION.md).
+
+### API test environment (PowerShell)
+
+```powershell
+cd apps\api
+uv sync                                          # creates apps\api\.venv (Python 3.12)
+cd ..\..
+powershell -ExecutionPolicy Bypass -File scripts\dev.ps1 test
+```
+
+`dev.ps1 test` starts the disposable ClickHouse of `docker-compose.test.yml` on
+127.0.0.1:8125 (project `eduintel-test`, data in memory) and the stack's PostgreSQL, then runs
+pytest with `EI_TEST_DATABASE_NAME=eduintel_pytest`. The tests drop and recreate only that
+database, refuse `eduintel_test` and any ClickHouse holding warehouse data, and refuse a
+remote export host. Database credentials are read from `.env` and never printed.
+
+## Quick start (Linux / macOS shell)
 
 ```bash
 cp .env.example .env            # then replace every CHANGE_ME
-docker compose up -d --build    # postgres, clickhouse, redis, objectstore, migrate, api, worker, dashboard, nginx
+docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build   # API on 127.0.0.1 only
 docker compose exec api eduintel create-superadmin --email you@example.com --name "Your Name"
 ```
 
