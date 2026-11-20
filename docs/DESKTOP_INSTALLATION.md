@@ -3,6 +3,8 @@
 The desktop app is a window onto the local EduIntelligence services. The services
 (PostgreSQL, ClickHouse, Redis, object store, API, worker, backup, nginx) run in Docker on
 the same PC; see [DESKTOP_ARCHITECTURE.md](DESKTOP_ARCHITECTURE.md) for why.
+Using the app: [DESKTOP_USER_GUIDE.md](DESKTOP_USER_GUIDE.md). Maintenance:
+[DESKTOP_OPERATIONS.md](DESKTOP_OPERATIONS.md). Security: [DESKTOP_SECURITY.md](DESKTOP_SECURITY.md).
 
 ## 1. Requirements
 

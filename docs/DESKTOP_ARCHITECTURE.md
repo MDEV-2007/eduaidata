@@ -257,9 +257,10 @@ volumes on the user's Docker disk (D:); installer/uninstaller never removes volu
 keyring or backup directories. Uninstall removes the app and the scheduled task only; a separate,
 documented, confirmed action is needed to remove data.
 
-Updates: new app version → launcher runs `compose build/pull` + `up -d`; `migrate` service applies
-additive migrations (existing behavior). Worker restarts mid-job are recovered as `interrupted`
-runs and the next tick retries.
+Updates (revised in Phase 6): a new app version never builds or pulls images. The services are
+updated by hand (`backup run`, `git pull`, `up -d --build`); the `migrate` service applies additive
+migrations (existing behavior). Worker restarts mid-job are recovered as `interrupted` runs and the
+next tick retries. See [DESKTOP_OPERATIONS.md §4](DESKTOP_OPERATIONS.md#4-updating).
 
 ## 6. Security boundaries and findings
 
@@ -534,3 +535,20 @@ Verified 2026-11-20:
 Not exercised here, because each changes this PC: registering the real scheduled task, running the
 installer and uninstaller, and `compose up` against the local stack. That is Phase 7 on a clean Windows
 machine.
+
+## 16. Phase 7 status (2026-11-20, same branch)
+
+- Docs: [DESKTOP_INSTALLATION.md](DESKTOP_INSTALLATION.md), [DESKTOP_USER_GUIDE.md](DESKTOP_USER_GUIDE.md),
+  [DESKTOP_OPERATIONS.md](DESKTOP_OPERATIONS.md) (exit codes, troubleshooting, updating, release
+  validation, removal), [DESKTOP_SECURITY.md](DESKTOP_SECURITY.md) (boundaries, bridge functions,
+  network exposure, real-data gate, Windows integration).
+- `apps/desktop/scripts/validate-install.ps1`: release validation for a clean Windows VM or
+  Windows Sandbox. It runs a silent per-user install, then the self-test, then ensure mode
+  without a stack. It then checks the task after a manual opt-in, a reinstall that keeps
+  settings and the task, and an uninstall that removes program and task and keeps app data.
+  Exit code 0 means every check passed.
+- §5 "Updates" corrected: the app never builds or pulls images.
+
+**Not run yet**: the validation script itself. This development PC has no Windows Sandbox
+(enabling it is a system change), and running the installer here would change the owner's
+profile. The script must pass on a clean VM before the installer is handed out.
