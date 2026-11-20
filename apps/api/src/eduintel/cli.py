@@ -198,6 +198,8 @@ async def _sync_command(args: argparse.Namespace) -> int:
         if args.sync_cmd == "run":
             print(json.dumps(await run_configured(deps), indent=2, default=str))
             return 0
+        if args.sync_cmd == "purge":
+            return await _purge(args, settings, deps)
         if args.sync_cmd == "reset":
             if args.source != args.confirm_source:
                 print("--confirm-source must repeat --source exactly", file=sys.stderr)
@@ -229,6 +231,56 @@ async def _sync_command(args: argparse.Namespace) -> int:
     finally:
         await deps.clickhouse.close()
         await db.dispose()
+
+
+def _backup_ready(settings: Any) -> Any:
+    """Check against the backup registry: verified (local or archived) and restore-tested."""
+    from eduintel.backup.registry import Registry  # noqa: PLC0415
+
+    def check(backup_id: str) -> str | None:
+        registry_path = backup_service.paths(settings).registry
+        if not registry_path.exists():
+            return "backup registry not found here; run this command in the backup container"
+        entry = Registry(registry_path).get(backup_id)
+        if entry is None:
+            return "unknown backup id"
+        if entry.get("status") not in backup_service.VERIFIED:
+            return f"status is {entry.get('status')}"
+        if not entry.get("restore_tested_at"):
+            return "no successful restore drill (run: eduintel backup restore <id> --mode scratch)"
+        return None
+
+    return check
+
+
+async def _purge(args: argparse.Namespace, settings: Any, deps: Any) -> int:
+    """``sync purge``: dry run by default; ``--execute`` removes one source's imported data."""
+    from eduintel.modules.audit.service import ActorType, AuditContext  # noqa: PLC0415
+    from eduintel.modules.sync.engine import SyncError  # noqa: PLC0415
+    from eduintel.modules.sync.purge import execute_purge, plan_purge  # noqa: PLC0415
+
+    try:
+        source_id = uuid.UUID(args.source)
+        if not args.execute:
+            print(json.dumps({"dry_run": True, **await plan_purge(deps, source_id)}, indent=2))
+            return 0
+        if not (args.confirm_source and args.backup_id and args.reason):
+            print("--execute needs --confirm-source, --backup-id and --reason", file=sys.stderr)
+            return 2
+        result = await execute_purge(
+            deps,
+            source_id,
+            confirm_source=uuid.UUID(args.confirm_source),
+            backup_id=args.backup_id,
+            reason=args.reason,
+            actor=AuditContext(ActorType.SYSTEM, None, None, None),
+            backup_check=_backup_ready(settings),
+        )
+    except (SyncError, ValueError) as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 3
+    print(json.dumps(result, indent=2))
+    return 0
 
 
 async def _probe(args: argparse.Namespace, settings: Any, db: Database) -> int:
@@ -406,6 +458,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     sync = sub.add_parser("sync", help="Pull sync: run (configured source) | demo (simulator)")
     ssub = sync.add_subparsers(dest="sync_cmd", required=True)
     ssub.add_parser("run")
+    purge = ssub.add_parser(
+        "purge",
+        help="Remove one source's imported data (dry run unless --execute; audited)",
+    )
+    purge.add_argument("--source", required=True, help="data source id")
+    purge.add_argument("--execute", action="store_true", help="actually delete (default: dry run)")
+    purge.add_argument("--confirm-source", help="the same id again (required with --execute)")
+    purge.add_argument("--backup-id", help="verified, restore-tested backup taken before")
+    purge.add_argument("--reason", help="why (written to the audit log)")
     reset = ssub.add_parser(
         "reset", help="Forget a source's cursors: next run re-snapshots (after a source restore)"
     )

@@ -37,6 +37,19 @@ counts only. A real source is refused while `EI_EDUEXPORT_REAL_DATA_APPROVED` is
 probe writes one audit entry. `--simulator --source <synthetic id>` probes the built-in
 simulator. Exit code 0 = no problems, 1 = problems found, 3 = refused.
 
+## Source rollback (purge)
+
+`eduintel sync purge --source <id>` is a dry run: rows per bronze/silver table, raw files,
+cursors and pinned gold versions for that source. Run it in the **backup** container (it
+needs the backup registry). To execute, take a backup, run a scratch restore of it, then:
+`eduintel sync purge --source <id> --execute --confirm-source <id> --backup-id <id> --reason "<why>"`.
+It deletes only that source's bronze/silver rows (`organization_id` AND `source_id`) and raw
+files, forgets its cursors, keeps `import_jobs` as the audit trail, marks the organization's
+approved/pending gold versions `stale`, rebuilds gold from the remaining silver as a new
+version awaiting review, and writes one `sync.purge` audit entry. It refuses when gold
+versions are pinned by research, when the backup is not verified and restore-tested, or
+without the confirmation and a reason.
+
 ## Sync failure runbook
 
 1. Open the failed run: the step and error say which dataset and why.
