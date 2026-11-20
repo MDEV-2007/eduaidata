@@ -54,11 +54,16 @@ contracts from `data/contracts/synthetic/` and approve them → paste `labels.js
 the source's labels box → Ingestion → upload the files → Datasets → approve the
 `assessment_analytics` gold version → Analytics.
 
-API tests (needs the databases exposed by `docker-compose.dev.yml`):
+API tests use PostgreSQL from `docker-compose.dev.yml` (database `eduintel_test`, dropped and
+recreated) and a disposable ClickHouse from `docker-compose.test.yml` on 127.0.0.1:8125. They
+write to and delete from the warehouse databases, so they refuse any ClickHouse that already
+holds warehouse data without the test marker; never point them at the stack's ClickHouse.
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres clickhouse
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
+docker compose -p eduintel-test -f docker-compose.test.yml up -d --wait   # -p is required
 cd apps/api && uv sync && EI_TEST_DATABASE_URL=postgresql+asyncpg://USER:PASS@127.0.0.1:5442/eduintel uv run pytest
+docker compose -p eduintel-test -f docker-compose.test.yml down
 ```
 
 ## Products
