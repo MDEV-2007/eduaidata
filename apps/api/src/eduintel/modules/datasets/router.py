@@ -67,6 +67,14 @@ async def list_versions(
     return [VersionOut.model_validate(v) for v in versions]
 
 
+@router.get("/versions/{version_id}/review")
+async def version_review(
+    version_id: uuid.UUID, session: SessionDep, principal: PrincipalDep
+) -> dict[str, Any]:
+    """Counts, quality, contract, suppression and two-person status for the reviewer."""
+    return await service.review_summary(session, principal, version_id=version_id)
+
+
 @router.post("/versions/{version_id}/approve", response_model=VersionOut)
 async def approve_version(
     version_id: uuid.UUID, session: SessionDep, principal: PrincipalDep, ctx: UserContextDep

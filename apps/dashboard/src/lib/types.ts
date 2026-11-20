@@ -148,6 +148,38 @@ export interface DatasetVersion {
   reviewed_at: string | null;
 }
 
+export interface VersionReview {
+  dataset: { name: string; layer: string; is_synthetic: boolean };
+  organization: { id: string; name: string | null };
+  version: number;
+  status: DatasetVersion["privacy_status"];
+  created_at: string;
+  row_count: number;
+  quality_score: number;
+  contract_version: string | null;
+  imports: {
+    import_job_id: string;
+    source: string | null;
+    dataset: string;
+    status: string;
+    total_rows: number | null;
+    accepted_rows: number | null;
+    rejected_rows: number | null;
+    finished_at: string | null;
+  }[];
+  accepted_rows: number;
+  rejected_rows: number;
+  suppressed_cells: Record<string, number>;
+  review: {
+    two_person_required: boolean;
+    responsible_user_ids: string[];
+    you_can_review: boolean;
+    reason: string | null;
+    reviewed_by: string | null;
+    reviewed_at: string | null;
+  };
+}
+
 export interface DatasetSummary {
   id: string;
   organization_id: string;
