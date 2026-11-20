@@ -1,7 +1,8 @@
 """Test fixtures. Requires PostgreSQL (and ClickHouse for ``clickhouse`` tests).
 
 Env:
-  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_test`` may be
+  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_test`` (or
+                        ``EI_TEST_DATABASE_NAME``, which must contain "test") may be
                         dropped and recreated, e.g.
                         postgresql+asyncpg://user:pass@127.0.0.1:5442/eduintel
   EI_TEST_CLICKHOUSE_*  HOST/PORT/USER/PASSWORD for ClickHouse tests. Default: the disposable
@@ -48,7 +49,12 @@ from eduintel.modules.ingestion.storage import LocalObjectStore
 from eduintel.modules.organizations.models import Organization
 
 API_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEST_DB = "eduintel_test"
+# Dropped and recreated at the start of every run. Override with EI_TEST_DATABASE_NAME when
+# eduintel_test is in use by something else (e.g. a local throwaway API); the name must
+# contain "test" so a run can never drop an operational database.
+TEST_DB = os.environ.get("EI_TEST_DATABASE_NAME", "eduintel_test")
+if "test" not in TEST_DB:
+    raise RuntimeError(f"EI_TEST_DATABASE_NAME must contain 'test': {TEST_DB!r}")
 CLICKHOUSE_TEST_MARKER = "eduintel_test_marker"
 WAREHOUSE_DATABASES = {"ei_bronze", "ei_silver", "ei_gold", "ei_meta"}
 PASSWORD = "correct-horse-battery-staple"
