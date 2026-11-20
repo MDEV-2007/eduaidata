@@ -84,6 +84,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # FastAPI DI signatures
 "tests/test_scheduler.py" = ["F811"]
 "tests/test_sync_probe.py" = ["F811"]
 "tests/test_two_person_approval.py" = ["F811"]
+"tests/test_analytics_activity.py" = ["F811"]
 "tests/test_sync_purge.py" = ["F811", "S608"]
 "tests/test_sync_hardening.py" = ["F811", "S603"]  # runs pytest itself to prove the guards
 "src/eduintel/modules/assistant/intents.py" = ["RUF001"]  # Uzbek apostrophe variants

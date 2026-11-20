@@ -196,12 +196,33 @@ FROM (
 SETTINGS join_use_nulls = 1
 """
 
+# Distinct active learners per month plus one whole-range row (period 1970-01-01), across
+# all subjects, grades and assessment types. Learners are counted, never listed.
+ACTIVITY_SQL = """
+INSERT INTO ei_gold.activity_cells
+SELECT organization_id, is_synthetic, {version:UInt32}, period, suppressed,
+       if(suppressed, NULL, toUInt32(if(learners > 0, learners, n))),
+       if(suppressed, NULL, toUInt32(n)), now64(3)
+FROM (
+    SELECT organization_id, is_synthetic, toStartOfMonth(assessment_date) AS period,
+           count() AS n,
+           uniqExactIf(learner_pseudonym, learner_pseudonym IS NOT NULL) AS learners,
+           if(learners > 0, learners, n) < {k:UInt32} AS suppressed
+    FROM ei_silver.assessment_attempts FINAL
+    WHERE organization_id = {org:UUID} AND is_synthetic = {synthetic:Bool}
+    GROUP BY GROUPING SETS (
+        (organization_id, is_synthetic, period), (organization_id, is_synthetic)
+    )
+)
+"""
+
 GOLD_TABLES: dict[str, str] = {
     "performance_cells": PERFORMANCE_SQL,
     "assessment_cells": ASSESSMENT_SQL,
     "topic_cells": TOPIC_SQL,
     "question_cells": QUESTION_SQL,  # kept for versions built before question_cells_v2
     "question_cells_v2": QUESTION_V2_SQL,
+    "activity_cells": ACTIVITY_SQL,
 }
 
 

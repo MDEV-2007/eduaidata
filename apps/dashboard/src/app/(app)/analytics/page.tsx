@@ -3,7 +3,19 @@
 import { Columns, TrendLine } from "@/components/charts";
 import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Table, Td } from "@/components/ui";
-import { type Overview, type Trends, monthLabel, num, pct, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
+import {
+  type Activity,
+  type DataStatusInfo,
+  type Overview,
+  type Trends,
+  monthLabel,
+  num,
+  pct,
+  useAnalytics,
+  useAnalyticsFilters,
+} from "@/lib/analytics";
 import { formatDate } from "@/lib/session";
 
 const BUCKETS = Array.from({ length: 10 }, (_, i) => `${i * 10}–${i === 9 ? 100 : i * 10 + 9}`);
@@ -22,7 +34,18 @@ export default function AnalyticsOverviewPage() {
   const { filters } = useAnalyticsFilters();
   const overview = useAnalytics<Overview>("/overview", filters);
   const trends = useAnalytics<Trends>("/trends", filters);
+  const activity = useQuery({
+    queryKey: ["analytics", "/activity", filters],
+    queryFn: () => api<Activity>("/analytics/activity", { query: { ...filters } }),
+    enabled: !!filters.organization_id,
+  });
+  const status = useQuery({
+    queryKey: ["analytics", "/data-status", filters],
+    queryFn: () => api<DataStatusInfo>("/analytics/data-status", { query: { ...filters } }),
+    enabled: !!filters.organization_id,
+  });
   const o = overview.data?.data;
+  const a = activity.data;
   const t = trends.data?.data;
 
   return (
@@ -43,6 +66,23 @@ export default function AnalyticsOverviewPage() {
               <p className="mt-4 text-xs text-slate-500">Median (approx.)</p>
               <p className="text-lg font-semibold text-slate-900">{num(o.median_score_approx)}</p>
             </div>
+            <Tile
+              label="Active learners"
+              value={
+                !a || a.dataset_version === null || !a.available
+                  ? "—"
+                  : a.total?.suppressed
+                    ? "suppressed"
+                    : num(a.total?.learners ?? null, 0)
+              }
+              hint={
+                a?.available === false
+                  ? "unavailable for this build (rebuild adds it)"
+                  : a?.total?.suppressed
+                    ? "fewer than k learners"
+                    : "distinct learners, all subjects"
+              }
+            />
             <Tile label="Assessment attempts" value={num(o.attempts, 0)} hint={`${num(o.assessments, 0)} assessments`} />
             <Tile label="Completion rate" value={pct(o.completion_rate)} hint="answered / presented questions" />
             <Tile label="Subjects covered" value={num(o.subjects_covered, 0)} hint={`${num(o.topics_analyzed, 0)} topics analyzed`} />
@@ -96,6 +136,44 @@ export default function AnalyticsOverviewPage() {
           ) : null}
         </>
       ) : null}
+      {status.data ? <SourcesPanel s={status.data} /> : null}
     </div>
+  );
+}
+
+function SourcesPanel({ s }: { s: DataStatusInfo }) {
+  const cells = Object.entries(s.gold_cells);
+  return (
+    <Panel
+      title="Data status"
+      description="Synchronization, import counts and privacy suppression. Shown even before a version is approved."
+    >
+      {s.sources.length ? (
+        <Table head={["Source", "Last successful sync", "Last import", "Imports", "Failed", "Accepted", "Rejected", "Quality"]}>
+          {s.sources.map((src) => (
+            <tr key={src.name}>
+              <Td>{src.name}</Td>
+              <Td className="whitespace-nowrap">{src.last_successful_sync_at ? formatDate(src.last_successful_sync_at) : "never"}</Td>
+              <Td className="whitespace-nowrap">{src.last_import_at ? formatDate(src.last_import_at) : "—"}</Td>
+              <Td className="tabular-nums">{src.import_jobs.toLocaleString()}</Td>
+              <Td className="tabular-nums">{src.failed_jobs.toLocaleString()}</Td>
+              <Td className="tabular-nums">{src.accepted_rows.toLocaleString()}</Td>
+              <Td className="tabular-nums">{src.rejected_rows.toLocaleString()}</Td>
+              <Td>{src.quality ?? "—"}</Td>
+            </tr>
+          ))}
+        </Table>
+      ) : (
+        <p className="text-sm text-slate-500">No data source for this organization and data kind.</p>
+      )}
+      <p className="mt-3 text-sm text-slate-600">
+        {s.published_version === null
+          ? "No approved analytics version yet."
+          : `Published v${s.published_version}, built ${formatDate(s.gold_built_at)}. `}
+        {cells.length
+          ? `Suppressed cells: ${cells.map(([t, c]) => `${t} ${c.suppressed}/${c.cells}`).join(", ")}.`
+          : ""}
+      </p>
+    </Panel>
   );
 }

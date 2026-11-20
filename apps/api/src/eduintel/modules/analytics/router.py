@@ -12,6 +12,7 @@ from fastapi.responses import Response
 from eduintel.api.deps import PrincipalDep, SessionDep, SettingsDep, UserContextDep
 from eduintel.core.errors import AppError
 from eduintel.modules.analytics.service import Analytics, Filters, Granularity, open_scope
+from eduintel.modules.analytics.service import data_status as analytics_data_status
 from eduintel.modules.audit.service import record
 from eduintel.modules.warehouse.gold import get_async_client
 
@@ -87,6 +88,23 @@ EngineDep = Annotated[Analytics | Filters, Depends(_engine)]
 @router.get("/filters")
 async def filter_options(engine: EngineDep) -> dict[str, Any]:
     return await engine.filter_options() if isinstance(engine, Analytics) else _unpublished(engine)
+
+
+@router.get("/activity")
+async def activity(engine: EngineDep) -> dict[str, Any]:
+    """Distinct active learners per month and in total (counts only, k-suppressed)."""
+    return await engine.activity() if isinstance(engine, Analytics) else _unpublished(engine)
+
+
+@router.get("/data-status")
+async def data_status(
+    session: SessionDep,
+    principal: PrincipalDep,
+    clickhouse: ClickHouseDep,
+    filters: FiltersDep,
+) -> dict[str, Any]:
+    """Freshness, import counts, rejected rows and suppressed cells; works before approval."""
+    return await analytics_data_status(session, principal, clickhouse, filters)
 
 
 @router.get("/overview")
