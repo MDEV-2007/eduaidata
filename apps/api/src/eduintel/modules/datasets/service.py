@@ -178,6 +178,40 @@ async def list_versions(
     return (await session.scalars(stmt)).all()
 
 
+async def _responsible_users(session: AsyncSession, version: DatasetVersion) -> set[uuid.UUID]:
+    """Who brought this version's data in: uploaders of its import jobs, the requester of the
+    sync run that preceded it and whoever last changed the sync schedule."""
+    from eduintel.modules.ingestion.models import ImportJob  # noqa: PLC0415
+    from eduintel.modules.jobs.models import JobRun, SchedulerState  # noqa: PLC0415
+
+    users: set[uuid.UUID] = set()
+    job_ids = [uuid.UUID(j) for j in (version.lineage or {}).get("import_job_ids", [])]
+    if job_ids:
+        users.update(
+            u
+            for u in await session.scalars(
+                select(ImportJob.created_by).where(ImportJob.id.in_(job_ids))
+            )
+            if u is not None
+        )
+    requester = await session.scalar(
+        select(JobRun.requested_by)
+        .where(
+            JobRun.kind == "eduexport_sync",
+            JobRun.created_at <= version.created_at,
+            JobRun.requested_by.is_not(None),
+        )
+        .order_by(JobRun.created_at.desc())
+        .limit(1)
+    )
+    if requester is not None:
+        users.add(requester)
+    users.update(
+        u for u in await session.scalars(select(SchedulerState.updated_by)) if u is not None
+    )
+    return users
+
+
 async def review_version(
     session: AsyncSession,
     ctx: AuditContext,
@@ -204,6 +238,15 @@ async def review_version(
     if not version.is_current:
         # Only the newest build's cells are retained in gold (plus the published one).
         raise ConflictError("A newer build superseded this version; review the current one")
+    responsible: set[uuid.UUID] = set()
+    if not dataset.is_synthetic:
+        # Real data: four-eyes, like real-source contracts (docs/DATA_GOVERNANCE.md 7, 9).
+        # Whoever imported the data or triggered/scheduled its sync cannot also approve it.
+        responsible = await _responsible_users(session, version)
+        if principal.user_id in responsible:
+            raise PermissionDeniedError(
+                "Two-person rule: the user who imported or synced this data cannot review it"
+            )
     version.privacy_status = (PrivacyStatus.APPROVED if approve else PrivacyStatus.REJECTED).value
     version.reviewed_by = principal.user_id
     version.reviewed_at = datetime.now(UTC)
@@ -214,7 +257,14 @@ async def review_version(
         organization_id=dataset.organization_id,
         resource_type="dataset_version",
         resource_id=version.id,
-        metadata={"dataset": dataset.name, "layer": dataset.layer, "version": version.version},
+        metadata={
+            "dataset": dataset.name,
+            "layer": dataset.layer,
+            "version": version.version,
+            "is_synthetic": dataset.is_synthetic,
+            "imported_by": sorted(str(u) for u in responsible),
+            "reviewed_at": version.reviewed_at.isoformat(),
+        },
     )
     await session.commit()
     return version
