@@ -131,6 +131,9 @@ async def test_sync_states_show_cursor_preview_and_contract(
     assert row["contract_version"] == contract["version"] and row["is_synthetic"] is True
     status = (await admin.get("/api/v1/desktop/status")).json()
     assert status["storage"] == {"object_store": "local", "event_retention_days": 30}
+    # Overview totals cover the configured eduexport source only (none here): the synthetic
+    # checkpoint above must not be reported as records of the sync source.
+    assert status["sync"]["source"] is None and status["sync"]["records_synced"] == 0
 
 
 async def test_job_detail_derives_step_progress(

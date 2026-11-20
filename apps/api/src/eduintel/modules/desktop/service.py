@@ -95,6 +95,16 @@ async def _worker(session: AsyncSession, now: datetime) -> dict[str, Any]:
 
 
 async def _sync(session: AsyncSession, settings: Settings) -> dict[str, Any]:
+    # Totals describe the configured eduexport source only. Checkpoints of other sources
+    # (synthetic generators) are listed per source by /sync-states; summing them here would
+    # label synthetic records as records of the configured, possibly real, source.
+    source: DataSource | None = None
+    if settings.eduexport_source_id:
+        try:
+            source = await session.get(DataSource, uuid.UUID(settings.eduexport_source_id))
+        except ValueError:
+            source = None
+    scope = SyncState.source_id == (source.id if source else None)
     row = (
         await session.execute(
             select(
@@ -102,23 +112,17 @@ async def _sync(session: AsyncSession, settings: Settings) -> dict[str, Any]:
                 func.max(SyncState.last_run_at),
                 func.coalesce(func.sum(SyncState.records_synced), 0),
                 func.count(),
-            )
+            ).where(scope)
         )
     ).one()
     last_error = (
         await session.execute(
             select(SyncState.dataset, SyncState.last_error, SyncState.last_run_at)
-            .where(SyncState.last_error.is_not(None))
+            .where(scope, SyncState.last_error.is_not(None))
             .order_by(SyncState.last_run_at.desc().nulls_last())
             .limit(1)
         )
     ).first()
-    source: DataSource | None = None
-    if settings.eduexport_source_id:
-        try:
-            source = await session.get(DataSource, uuid.UUID(settings.eduexport_source_id))
-        except ValueError:
-            source = None
     return {
         "configured": settings.eduexport_enabled,
         "real_data_approved": settings.eduexport_real_data_approved,
