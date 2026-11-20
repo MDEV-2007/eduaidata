@@ -26,20 +26,41 @@ three separate organizations and is never mixed with it.
 
 ## Stage 1 — production credentials (IlmIldizi server, root)
 
+Production may run a candidate image built from another directory through an override file
+(on 2026-11-20: `ilmildizi-web:candidate-20261120`, built from
+`/opt/ilmildizi-candidate-20261120`). This stage only reloads environment variables: it
+recreates `web` from the **same image with the same compose files**, never rebuilds. (The
+`web` command runs `migrate` on every start, so a rebuild here would also be a deploy.)
+
 ```bash
-cd /opt/ilmildizi
-git log -1 --format=%h                               # must contain django-test-bot 0653503 (PR #6)
+# 1. What is running, and from which compose files (no secrets in these labels)
+docker inspect ilmildizi-web-1 --format '{{.Config.Image}}'                                   # note it: IMAGE_BEFORE
+docker inspect ilmildizi-web-1 --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'   # PROJECT_DIR
+docker inspect ilmildizi-web-1 --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' # COMPOSE_FILES (comma-separated)
+# 2. The code in that image must contain django-test-bot 0653503 (PR #6). Check the directory the
+#    image was BUILT from (the override's build.context, e.g. /opt/ilmildizi-candidate-20261120;
+#    PROJECT_DIR when there is no override):
+git -C <BUILD_DIR> merge-base --is-ancestor 0653503 HEAD && echo "has PR #6" || echo "STOP: image lacks PR #6"
 curl -s https://ilmildizi.uz/api/eduexport/v1/manifest   # now: {"detail": "not found"} (export off)
+# 3. Credentials into the web container's env_file (<PROJECT_DIR>/backend/.env)
 # first, from the owner's PC (private repo): scp scripts/eduexport-server-setup.sh root@<server>:/root/
-sh /root/eduexport-server-setup.sh --allowed-ips <PUBLIC_IP>     # or omit --allowed-ips
-docker compose exec -T web python manage.py showmigrations --plan | grep '\[ \]' || echo "no pending migrations"
-docker compose up -d --build --no-deps web && docker compose exec nginx nginx -s reload
+ENV_FILE=<PROJECT_DIR>/backend/.env sh /root/eduexport-server-setup.sh --allowed-ips <PUBLIC_IP>   # or omit --allowed-ips
+# 4. Recreate web from the same image and files (one -f per entry of COMPOSE_FILES)
+cd <PROJECT_DIR>
+docker compose -f <file 1> -f <file 2> exec -T web python manage.py showmigrations --plan | grep '\[ \]' || echo "no pending migrations"
+docker compose -f <file 1> -f <file 2> up -d --no-deps --no-build web
+docker inspect ilmildizi-web-1 --format '{{.Config.Image}}'                                   # must equal IMAGE_BEFORE
+docker compose -f <file 1> -f <file 2> exec nginx nginx -s reload
 curl -s -o /dev/null -w '%{http_code}\n' https://ilmildizi.uz/api/eduexport/v1/manifest   # 401 = enabled, unsigned refused
 ```
 
-The script edits `.env` (backup kept), creates the pseudonym secret once, and writes
-`key_id:secret` only to `/root/eduexport-handover.txt` (mode 600). A `404` after deploy means the
-running image lacks the manifest endpoint: stop and redeploy `main`.
+Stop if `showmigrations` lists pending migrations or the image changed: that is a deploy, not
+this stage. The script refuses a missing env file, validates before writing, backs up the env
+file (mode 600), replaces it atomically keeping owner and mode, creates the pseudonym secret
+once, and writes `key_id:secret` only to `/root/eduexport-handover.txt` (mode 600). A `404`
+after the recreate means the running image lacks the manifest endpoint or the variables did not
+reach the container: check the env file path against `PROJECT_DIR`, then stop and report.
+Rollback: restore the `.bak-eduexport-*` file over the env file and recreate `web` the same way.
 
 Rotation later: `--rotate`, switch EduIntelligence (Stage 2), then `--remove-key <old id>`.
 

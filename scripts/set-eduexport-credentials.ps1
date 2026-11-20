@@ -62,6 +62,9 @@ Set-EnvLine "EI_EDUEXPORT_REAL_DATA_APPROVED" "false"
 $secret = $null; $pair = $null
 foreach ($file in $EnvPath, $backup) {
   icacls $file /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Could not restrict access to $file (icacls exit $LASTEXITCODE); other local accounts may read it. Fix its permissions by hand."
+  }
 }
 Write-Host "Export configured for $Url (key id $keyId); real-data approval stays false."
 Write-Host "Backup: $backup (contains secrets; delete it once the connection works)."
