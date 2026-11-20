@@ -29,6 +29,49 @@ export interface ScoreBlock {
   score_distribution?: number[];
 }
 
+export interface ActivityCell {
+  suppressed: boolean;
+  learners: number | null;
+  attempts: number | null;
+}
+
+/** /analytics/activity: not an Envelope<T>; ``available`` false = unavailable, not zero. */
+export interface Activity {
+  dataset_version: number | null;
+  available?: boolean;
+  message?: string;
+  scope?: string;
+  total?: ActivityCell | null;
+  months?: (ActivityCell & { period: string })[];
+  suppressed_months?: number;
+}
+
+export interface SourceStatus {
+  name: string;
+  is_active: boolean;
+  quality: string | null;
+  last_successful_sync_at: string | null;
+  last_failed_sync_at: string | null;
+  last_checkpoint_at: string | null;
+  import_jobs: number;
+  failed_jobs: number;
+  accepted_rows: number;
+  rejected_rows: number;
+  last_import_at: string | null;
+}
+
+export interface DataStatusInfo {
+  organization_id: string;
+  synthetic: boolean;
+  sources: SourceStatus[];
+  accepted_rows: number;
+  rejected_rows: number;
+  published_version: number | null;
+  published_at: string | null;
+  gold_built_at: string | null;
+  gold_cells: Record<string, { cells: number; suppressed: number }>;
+}
+
 export interface Overview extends ScoreBlock {
   assessments: number;
   subjects_covered: number;

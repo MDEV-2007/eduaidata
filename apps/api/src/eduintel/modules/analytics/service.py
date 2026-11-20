@@ -596,6 +596,51 @@ class Analytics:
         items.sort(key=lambda i: (i["subject"], i["assessment"]))
         return self.envelope(items, await self._suppressed("assessment_cells"))
 
+    async def activity(self) -> dict[str, Any]:
+        """Distinct active learners and attempts per month and over the whole range, across
+        all subjects, grades and types. ``available`` is false for gold builds made before
+        activity cells existed (unavailable is not zero)."""
+        v = self.scope.version.version
+        f = self.scope.filters
+        rows = await self._rows(
+            "SELECT period, suppressed, learners, attempts FROM ei_gold.activity_cells "
+            "WHERE organization_id = {org:UUID} AND is_synthetic = {synthetic:Bool} "
+            "AND dataset_version = {version:UInt32} ORDER BY period",
+            {"org": f.organization_id, "synthetic": f.synthetic, "version": v},
+        )
+        if not rows:
+            return {
+                "dataset_version": v,
+                "available": False,
+                "message": "This gold version was built before active-learner counts; "
+                "the next import or rebuild adds them.",
+            }
+
+        def cell(r: dict[str, Any]) -> dict[str, Any]:
+            hidden = bool(r["suppressed"])
+            return {
+                "suppressed": hidden,
+                "learners": None if hidden else r["learners"],
+                "attempts": None if hidden else r["attempts"],
+            }
+
+        total = next((r for r in rows if r["period"] == WHOLE_RANGE), None)
+        months = [
+            {"period": r["period"].isoformat(), **cell(r)}
+            for r in rows
+            if r["period"] != WHOLE_RANGE
+            and (f.date_from is None or r["period"] >= f.date_from.replace(day=1))
+            and (f.date_to is None or r["period"] <= f.date_to)
+        ]
+        return {
+            "dataset_version": v,
+            "available": True,
+            "scope": "all subjects, grades and assessment types; date filters apply to months",
+            "total": cell(total) if total else None,
+            "months": months,
+            "suppressed_months": sum(1 for m in months if m["suppressed"]),
+        }
+
     async def filter_options(self) -> dict[str, Any]:
         where, params = self._where("performance_cells")
         perf = await self._rows(
@@ -698,6 +743,111 @@ def _calibration_status(item: Any) -> str:
     low, high = FIT_RANGE
     fits = low <= item.infit <= high and low <= item.outfit <= high
     return "calibrated" if fits else "misfit"
+
+
+WHOLE_RANGE = date(1970, 1, 1)  # activity_cells row covering the whole range
+
+
+async def data_status(
+    session: AsyncSession, principal: Principal, clickhouse: Any, filters: Filters
+) -> dict[str, Any]:
+    """Freshness, import quality and suppression for an organization's data of one kind.
+    Works before any version is approved. Counts only; no learner-level data."""
+    from eduintel.modules.data_sources.models import DataSource  # noqa: PLC0415
+    from eduintel.modules.sync.models import SyncState  # noqa: PLC0415
+    from eduintel.modules.warehouse.gold import GOLD_TABLES  # noqa: PLC0415
+
+    if not principal.has(Permission.GOLD_READ, filters.organization_id):
+        raise NotFoundError("Organization not found")
+    sources = (
+        await session.scalars(
+            select(DataSource).where(
+                DataSource.organization_id == filters.organization_id,
+                DataSource.is_synthetic == filters.synthetic,
+            )
+        )
+    ).all()
+    ids = [src.id for src in sources]
+    jobs: dict[uuid.UUID, Any] = {}
+    synced: dict[uuid.UUID, Any] = {}
+    if ids:
+        for row in await session.execute(
+            select(
+                ImportJob.source_id,
+                func.count(),
+                func.coalesce(func.sum(ImportJob.accepted_rows), 0),
+                func.coalesce(func.sum(ImportJob.rejected_rows), 0),
+                func.max(ImportJob.finished_at),
+                func.count().filter(ImportJob.status == JobStatus.FAILED.value),
+            )
+            .where(ImportJob.source_id.in_(ids))
+            .group_by(ImportJob.source_id)
+        ):
+            jobs[row[0]] = row
+        for state_row in await session.execute(
+            select(SyncState.source_id, func.max(SyncState.last_success_at))
+            .where(SyncState.source_id.in_(ids))
+            .group_by(SyncState.source_id)
+        ):
+            synced[state_row[0]] = state_row[1]
+
+    def iso(value: Any) -> str | None:
+        return value.isoformat() if value else None
+
+    source_rows = []
+    for src in sources:
+        j = jobs.get(src.id)
+        source_rows.append(
+            {
+                "name": src.name,
+                "is_active": src.is_active,
+                "quality": src.data_quality_status,
+                "last_successful_sync_at": iso(src.last_successful_sync_at),
+                "last_failed_sync_at": iso(src.last_failed_sync_at),
+                "last_checkpoint_at": iso(synced.get(src.id)),
+                "import_jobs": int(j[1]) if j else 0,
+                "failed_jobs": int(j[5]) if j else 0,
+                "accepted_rows": int(j[2]) if j else 0,
+                "rejected_rows": int(j[3]) if j else 0,
+                "last_import_at": iso(j[4]) if j else None,
+            }
+        )
+    published = await published_version(
+        session,
+        organization_id=filters.organization_id,
+        name=GOLD_DATASET,
+        is_synthetic=filters.synthetic,
+    )
+    suppressed: dict[str, dict[str, int]] = {}
+    built_at = None
+    if published is not None:
+        params = {
+            "org": filters.organization_id,
+            "synthetic": filters.synthetic,
+            "version": published.version,
+        }
+        for table in GOLD_TABLES:
+            result = await clickhouse.query(
+                f"SELECT count(), countIf(suppressed), max(built_at) FROM ei_gold.{table} "
+                "WHERE organization_id = {org:UUID} AND is_synthetic = {synthetic:Bool} "
+                "AND dataset_version = {version:UInt32}",
+                parameters=params,
+            )
+            cells, hidden, built = result.result_rows[0]
+            if cells:
+                suppressed[table] = {"cells": int(cells), "suppressed": int(hidden)}
+                built_at = max(built_at, built) if built_at else built
+    return {
+        "organization_id": str(filters.organization_id),
+        "synthetic": filters.synthetic,
+        "sources": source_rows,
+        "accepted_rows": sum(r["accepted_rows"] for r in source_rows),
+        "rejected_rows": sum(r["rejected_rows"] for r in source_rows),
+        "published_version": published.version if published else None,
+        "published_at": iso(published.reviewed_at) if published else None,
+        "gold_built_at": iso(built_at),
+        "gold_cells": suppressed,
+    }
 
 
 async def open_scope(
