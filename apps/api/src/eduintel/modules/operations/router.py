@@ -23,7 +23,7 @@ router = APIRouter(prefix="/operations", tags=["operations"])
 STALE_AFTER = timedelta(minutes=45)  # scheduler ticks every 15 minutes
 
 
-def _snapshot(path: Path) -> tuple[dict[str, Any] | None, bool]:
+def read_backup_snapshot(path: Path) -> tuple[dict[str, Any] | None, bool]:
     try:
         data: dict[str, Any] = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -59,5 +59,5 @@ async def storage(
         }
     except Exception:
         databases["clickhouse"] = {"healthy": False, "bytes": None, "by_database": {}}
-    backup, stale = _snapshot(Path(settings.backup_status_file))
+    backup, stale = read_backup_snapshot(Path(settings.backup_status_file))
     return {"databases": databases, "backup": backup, "backup_status_stale": stale}

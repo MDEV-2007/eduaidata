@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { detailHref } from "@/lib/routes";
 import { useState } from "react";
 import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Label, Select, SyntheticBadge, Table, Td } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
@@ -124,7 +125,7 @@ export default function ModelsPage() {
                 </Td>
                 <Td className="whitespace-nowrap">{formatDate(v.created_at)}</Td>
                 <Td className="text-right">
-                  <Link href={`/ml/${v.id}`} className="text-sm font-medium text-emerald-700 hover:underline">
+                  <Link href={detailHref("/ml", v.id)} className="text-sm font-medium text-emerald-700 hover:underline">
                     Details
                   </Link>
                 </Td>

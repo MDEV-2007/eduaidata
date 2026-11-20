@@ -1,10 +1,16 @@
 """Test fixtures. Requires PostgreSQL (and ClickHouse for ``clickhouse`` tests).
 
 Env:
-  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_test`` may be
+  EI_TEST_DATABASE_URL  async URL of a server where database ``eduintel_test`` (or
+                        ``EI_TEST_DATABASE_NAME``, which must contain "test") may be
                         dropped and recreated, e.g.
                         postgresql+asyncpg://user:pass@127.0.0.1:5442/eduintel
-  EI_TEST_CLICKHOUSE_*  HOST/PORT/USER/PASSWORD for ClickHouse tests (optional).
+  EI_TEST_CLICKHOUSE_*  HOST/PORT/USER/PASSWORD for ClickHouse tests. Default: the disposable
+                        server of ``docker-compose.test.yml`` (127.0.0.1:8125, test/test).
+
+The suite writes to and deletes from the warehouse databases (ei_bronze, ei_silver, ei_gold,
+ei_meta), so it refuses a ClickHouse server that already holds them without the test marker
+database (see ``_guard_test_clickhouse``): it must never run against a real warehouse.
 """
 
 from __future__ import annotations
@@ -43,7 +49,14 @@ from eduintel.modules.ingestion.storage import LocalObjectStore
 from eduintel.modules.organizations.models import Organization
 
 API_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TEST_DB = "eduintel_test"
+# Dropped and recreated at the start of every run. Override with EI_TEST_DATABASE_NAME when
+# eduintel_test is in use by something else (e.g. a local throwaway API); the name must
+# contain "test" so a run can never drop an operational database.
+TEST_DB = os.environ.get("EI_TEST_DATABASE_NAME", "eduintel_test")
+if "test" not in TEST_DB:
+    raise RuntimeError(f"EI_TEST_DATABASE_NAME must contain 'test': {TEST_DB!r}")
+CLICKHOUSE_TEST_MARKER = "eduintel_test_marker"
+WAREHOUSE_DATABASES = {"ei_bronze", "ei_silver", "ei_gold", "ei_meta"}
 PASSWORD = "correct-horse-battery-staple"
 
 
@@ -82,23 +95,53 @@ def store_dir() -> Iterator[Path]:
     shutil.rmtree(path, ignore_errors=True)  # uploads and model artifacts of this run
 
 
+def _guard_test_clickhouse(settings: Settings) -> None:
+    """Refuse a ClickHouse server that holds warehouse databases but is not a test server.
+
+    An empty server is marked as a test server on first use; a server that already has
+    ``ei_*`` databases is accepted only if it carries the marker. An unreachable server is
+    left alone (nothing can be written to it; ClickHouse tests fail on their own)."""
+    from eduintel.modules.warehouse.clickhouse import get_client  # noqa: PLC0415
+
+    try:
+        client = get_client(settings)
+    except Exception:
+        return
+    try:
+        names = set(client.query("SELECT name FROM system.databases").result_columns[0])
+        if CLICKHOUSE_TEST_MARKER in names:
+            return
+        if names & WAREHOUSE_DATABASES:
+            pytest.exit(
+                f"ClickHouse at {settings.clickhouse_host}:{settings.clickhouse_port} holds "
+                "warehouse databases and is not a test server; refusing to run tests that "
+                "write to it. Start docker-compose.test.yml (127.0.0.1:8125) instead.",
+                returncode=2,
+            )
+        client.command(f"CREATE DATABASE IF NOT EXISTS {CLICKHOUSE_TEST_MARKER}")
+    finally:
+        client.close()
+
+
 @pytest.fixture(scope="session")
 def settings(database_url: str, store_dir: Path) -> Settings:
-    return Settings(
+    settings = Settings(
         environment=Environment.TEST,
         database_url=SecretStr(database_url),
         jwt_secret=SecretStr("test-secret-" + "x" * 40),
         cookie_secure=False,
         clickhouse_host=os.environ.get("EI_TEST_CLICKHOUSE_HOST", "127.0.0.1"),
-        clickhouse_port=int(os.environ.get("EI_TEST_CLICKHOUSE_PORT", "8124")),
-        clickhouse_user=os.environ.get("EI_TEST_CLICKHOUSE_USER", "default"),
-        clickhouse_password=SecretStr(os.environ.get("EI_TEST_CLICKHOUSE_PASSWORD", "")),
+        clickhouse_port=int(os.environ.get("EI_TEST_CLICKHOUSE_PORT", "8125")),
+        clickhouse_user=os.environ.get("EI_TEST_CLICKHOUSE_USER", "test"),
+        clickhouse_password=SecretStr(os.environ.get("EI_TEST_CLICKHOUSE_PASSWORD", "test")),
         login_max_failed_attempts=3,
         object_store=ObjectStoreKind.LOCAL,
         local_store_path=str(store_dir),
         import_chunk_rows=700,
         code_version="test",
     )
+    _guard_test_clickhouse(settings)
+    return settings
 
 
 @pytest.fixture(scope="session")
@@ -142,6 +185,9 @@ class RecordingQueue:
 
     async def enqueue_training(self, model_version_id: uuid.UUID) -> None:
         self.enqueued.append(model_version_id)
+
+    async def enqueue_scheduled(self, run_id: uuid.UUID) -> None:
+        self.enqueued.append(run_id)
 
 
 @pytest.fixture

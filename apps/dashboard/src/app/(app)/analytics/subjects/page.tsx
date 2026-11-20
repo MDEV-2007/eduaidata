@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { detailHref } from "@/lib/routes";
 import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Columns } from "@/components/charts";
 import { EmptyRow, Table, Td } from "@/components/ui";
@@ -32,7 +33,7 @@ export default function SubjectsPage() {
               {rows.map((s) => (
                 <tr key={s.subject_id}>
                   <Td>
-                    <Link className="font-medium text-emerald-700 hover:underline" href={`/analytics/subjects/${s.subject_id}?${query}`}>
+                    <Link className="font-medium text-emerald-700 hover:underline" href={detailHref("/analytics/subjects", s.subject_id, query)}>
                       {s.subject}
                     </Link>
                   </Td>

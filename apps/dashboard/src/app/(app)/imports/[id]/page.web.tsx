@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useRouteId } from "@/lib/routes";
 import { JobStatusBadge } from "@/components/job-status";
 import { Alert, Button, Card, CardHeader, EmptyRow, SyntheticBadge, Table, Td } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
@@ -21,7 +21,7 @@ interface GoldEntry {
 }
 
 export default function ImportReportPage() {
-  const { id } = useParams<{ id: string }>();
+  const id = useRouteId();
   const queryClient = useQueryClient();
   const key = ["imports", id];
   const job = useQuery({

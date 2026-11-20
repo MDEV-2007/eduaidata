@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     eduexport_source_id: str | None = None  # EduIntelligence data source the data lands in
     eduexport_page_size: int = Field(default=5000, ge=1, le=5000)
     eduexport_batch_records: int = Field(default=50_000, ge=100)
+    # Unused since the desktop scheduler (interval lives in scheduler_state); kept so
+    # existing .env files still validate.
     eduexport_interval_hours: int = Field(default=6, ge=1, le=168)
     # Real (non-synthetic) learner data may only be pulled after explicit approval
     # (legal gate, docs/DATA_GOVERNANCE.md §7). Never default this to true.

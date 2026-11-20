@@ -1,0 +1,5 @@
+dist/
+node_modules/
+release
+# NSIS hooks live in build/ (ignored at the repo root for build output).
+!build/

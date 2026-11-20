@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>EduIntelligence</title>
+    <link rel="stylesheet" href="/foundation.css" />
+  </head>
+  <body>
+    <!-- Shown only until the dashboard's desktop build exists (Phase 4). Every value below
+         is read live from the main process or the local API; nothing is filled in. -->
+    <main>
+      <header>
+        <h1>EduIntelligence</h1>
+        <p id="version" class="muted">…</p>
+      </header>
+      <section>
+        <h2>Local stack</h2>
+        <table id="services"><tbody><tr><td class="muted">Checking Docker…</td></tr></tbody></table>
+      </section>
+      <section>
+        <h2>API</h2>
+        <p id="api" class="muted">Checking…</p>
+      </section>
+      <section>
+        <h2>This computer</h2>
+        <p id="host" class="muted">…</p>
+      </section>
+      <p class="muted small">The desktop interface is installed in a later step. Closing this window keeps the
+        background worker running.</p>
+    </main>
+    <script src="/foundation.js"></script>
+  </body>
+</html>

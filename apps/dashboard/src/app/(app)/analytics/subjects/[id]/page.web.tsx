@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useRouteId } from "@/lib/routes";
 import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Columns, TrendLine } from "@/components/charts";
 import { Badge, EmptyRow, Table, Td } from "@/components/ui";
@@ -10,7 +10,7 @@ import { type SubjectDetail, monthLabel, num, pct, useAnalytics, useAnalyticsFil
 const STRENGTH_TONE = { strong: "success", weak: "danger", typical: "neutral" } as const;
 
 export default function SubjectDetailPage() {
-  const { id } = useParams<{ id: string }>();
+  const id = useRouteId();
   const { filters, query } = useAnalyticsFilters();
   const detail = useAnalytics<SubjectDetail>(`/subjects/${id}`, filters);
   const d = detail.data?.data;

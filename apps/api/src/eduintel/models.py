@@ -9,6 +9,7 @@ from eduintel.modules.data_sources.models import DataContract, DataSource, Dimen
 from eduintel.modules.datasets.models import Dataset, DatasetVersion
 from eduintel.modules.identity.models import RoleAssignment, User, UserSession
 from eduintel.modules.ingestion.models import ImportJob
+from eduintel.modules.jobs.models import JobEvent, JobRun, SchedulerState, WorkerHeartbeat
 from eduintel.modules.ml.models import ItemCalibration, ModelVersion
 from eduintel.modules.organizations.models import Organization
 from eduintel.modules.research.models import ExportRequest, ResearchAnalysis, ResearchProject
@@ -26,12 +27,16 @@ __all__ = [
     "ExportRequest",
     "ImportJob",
     "ItemCalibration",
+    "JobEvent",
+    "JobRun",
     "ModelVersion",
     "Organization",
     "ResearchAnalysis",
     "ResearchProject",
     "RoleAssignment",
+    "SchedulerState",
     "SyncState",
     "User",
     "UserSession",
+    "WorkerHeartbeat",
 ]

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
+import { detailHref } from "@/lib/routes";
 import { useState, type FormEvent } from "react";
 import { Alert, Button, Card, CardHeader, EmptyRow, Input, Label, Select, SyntheticBadge, Table, Td, Textarea } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
@@ -110,7 +111,7 @@ export default function ResearchPage() {
           {projects.data?.map((p) => (
             <tr key={p.id}>
               <Td>
-                <Link href={`/research/${p.id}`} className="font-medium text-emerald-700 hover:underline">
+                <Link href={detailHref("/research", p.id)} className="font-medium text-emerald-700 hover:underline">
                   {p.title}
                 </Link>{" "}
                 {p.is_synthetic ? <SyntheticBadge /> : null}

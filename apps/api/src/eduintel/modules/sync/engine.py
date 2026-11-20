@@ -15,6 +15,7 @@ import io
 import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -47,6 +48,20 @@ _FAILED = (JobStatus.FAILED.value, JobStatus.CANCELLED.value)
 
 class SyncError(RuntimeError):
     pass
+
+
+# Progress reporter: (event, details). Receives step names and counts only, never records.
+Progress = Callable[[str, dict[str, Any]], Awaitable[None]]
+
+
+async def _report(progress: Progress | None, event: str, details: dict[str, Any]) -> None:
+    """Report progress; a failing reporter never affects the sync itself."""
+    if progress is None:
+        return
+    try:
+        await progress(event, details)
+    except Exception:
+        logger.warning("sync progress report failed", exc_info=True)
 
 
 @dataclass(slots=True)
@@ -98,6 +113,29 @@ async def _settle_pending(deps: PipelineDeps, state_id: uuid.UUID) -> str | None
         state.pending_job_id = None
         await session.commit()
         return error
+
+
+async def _step(
+    progress: Progress | None, name: str, work: Awaitable[DatasetResult]
+) -> DatasetResult:
+    await _report(progress, "sync.step.started", {"step": name})
+    try:
+        outcome = await work
+    except Exception as exc:
+        await _report(progress, "sync.step.failed", {"step": name, "error": str(exc)[:300]})
+        raise
+    await _report(
+        progress,
+        "sync.step.finished",
+        {
+            "step": name,
+            "records": outcome.records,
+            "batches": outcome.batches,
+            "complete": outcome.complete,
+            "error": outcome.error,
+        },
+    )
+    return outcome
 
 
 def _jsonl(records: list[dict[str, Any]]) -> bytes:
@@ -152,6 +190,7 @@ async def _sync_records(  # noqa: PLR0915  (one linear, checkpointed loop)
     max_batches: int | None,
     mode: str | None = None,
     extra: dict[str, Any] | None = None,
+    progress: Progress | None = None,
 ) -> DatasetResult:
     """Pull one dataset. ``mode="changes"`` follows the change feed (own cursor state);
     ``extra`` adds fields to every record (snapshot rows get source_revision = head)."""
@@ -232,6 +271,11 @@ async def _sync_records(  # noqa: PLR0915  (one linear, checkpointed loop)
             break
         result.batches += 1
         result.records += len(records)
+        await _report(
+            progress,
+            "sync.batch",
+            {"step": state_name, "batches": result.batches, "records": result.records},
+        )
         if not has_more:
             result.complete = True
             break
@@ -446,6 +490,7 @@ async def sync_source(
     page_size: int = 5000,
     batch_records: int = 50_000,
     max_batches: int | None = None,
+    progress: Progress | None = None,
 ) -> list[DatasetResult]:
     async with deps.sessionmaker() as session:
         source = await session.get(DataSource, source_id)
@@ -474,22 +519,29 @@ async def sync_source(
     results: list[DatasetResult] = []
     failed = False
     try:
-        results.append(await _sync_labels(deps, client, source, page_size))
+        results.append(
+            await _step(progress, "labels", _sync_labels(deps, client, source, page_size))
+        )
         feed = await _feed(deps, client, source)
         if feed is None or not feed["snapshot_done"]:
             # Snapshot via the legacy cursors. With a change feed every snapshot row carries
             # the head revision, so any later change (seq > head) wins over it in silver.
             extra = {"source_revision": feed["head"]} if feed else None
             snapshot = [
-                await _sync_records(
-                    deps,
-                    client,
-                    source,
+                await _step(
+                    progress,
                     dataset,
-                    page_size=page_size,
-                    batch_records=batch_records,
-                    max_batches=max_batches,
-                    extra=extra,
+                    _sync_records(
+                        deps,
+                        client,
+                        source,
+                        dataset,
+                        page_size=page_size,
+                        batch_records=batch_records,
+                        max_batches=max_batches,
+                        extra=extra,
+                        progress=progress,
+                    ),
                 )
                 for dataset in RECORD_DATASETS
             ]
@@ -501,21 +553,34 @@ async def sync_source(
                 await _start_change_cursors(deps, source, feed["head_cursor"])
         if feed and feed["snapshot_done"] and not failed:
             for dataset in RECORD_DATASETS:
-                outcome = await _sync_records(
-                    deps,
-                    client,
-                    source,
-                    dataset,
-                    page_size=page_size,
-                    batch_records=batch_records,
-                    max_batches=max_batches,
-                    mode="changes",
+                outcome = await _step(
+                    progress,
+                    f"{dataset}:changes",
+                    _sync_records(
+                        deps,
+                        client,
+                        source,
+                        dataset,
+                        page_size=page_size,
+                        batch_records=batch_records,
+                        max_batches=max_batches,
+                        mode="changes",
+                        progress=progress,
+                    ),
                 )
                 results.append(outcome)
                 failed = failed or outcome.error is not None
             if not failed:
-                results.append(await _sync_invalidations(deps, client, source, page_size))
-        results.append(await _sync_deletions(deps, client, source, page_size))
+                results.append(
+                    await _step(
+                        progress,
+                        "invalidations",
+                        _sync_invalidations(deps, client, source, page_size),
+                    )
+                )
+        results.append(
+            await _step(progress, "deletions", _sync_deletions(deps, client, source, page_size))
+        )
     except (EduExportError, SyncError, AppError) as exc:
         # AppError: the source reports a contract version with no active contract here
         # (e.g. it upgraded before the new contract was approved). Nothing was imported

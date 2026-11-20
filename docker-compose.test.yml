@@ -1,0 +1,30 @@
+# Disposable ClickHouse for the API test suite. Separate compose project: it never joins the
+# `eduintel` stack and shares no volume with it; data lives in tmpfs and disappears on stop.
+# The tests write to and delete from ei_bronze/ei_silver/ei_gold/ei_meta, so they must never
+# point at a ClickHouse that holds real warehouse data (tests/conftest.py refuses to).
+#
+# Always pass -p eduintel-test: a COMPOSE_PROJECT_NAME in .env (e.g. "eduintel") overrides the
+# `name:` below, and the stack's own services must never be touched by this file. The service
+# is also named clickhouse-test so it can never replace the stack's `clickhouse` service.
+#
+#   docker compose -p eduintel-test -f docker-compose.test.yml up -d --wait
+#   cd apps/api && EI_TEST_DATABASE_URL=... uv run pytest      # ClickHouse on 127.0.0.1:8125
+#   docker compose -p eduintel-test -f docker-compose.test.yml down
+name: eduintel-test
+
+services:
+  clickhouse-test:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    environment:
+      CLICKHOUSE_USER: test
+      CLICKHOUSE_PASSWORD: test
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "0"
+    ports: ["127.0.0.1:8125:8123"]
+    tmpfs:
+      - /var/lib/clickhouse
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8123/ping"]
+      interval: 5s
+      retries: 30

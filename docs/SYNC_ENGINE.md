@@ -2,7 +2,8 @@
 
 Code: `apps/api/src/eduintel/modules/sync/` — `client.py` (signed eduexport client),
 `engine.py` (checkpointed pull), `simulator.py` (synthetic eduexport server),
-`runner.py` (configured source), worker cron `sync_eduexport`.
+`runner.py` (configured source); scheduled by `modules/scheduler` (worker `scheduler_tick`,
+persistent catch-up schedule, disabled by default — see DESKTOP_ARCHITECTURE.md §3.4).
 Protocol and fields: [ILMILDIZI_EDUEXPORT_CONTRACT.md](ILMILDIZI_EDUEXPORT_CONTRACT.md).
 
 ## Flow per run
@@ -104,6 +105,13 @@ nullable `source_revision` column (additive).
 An empty change page still advances the cursor (all touched attempts may be ineligible).
 Re-running is idempotent (`tests/test_sync.py::test_change_feed_applies_corrections_and_invalidations`).
 
+## Progress
+
+`sync_source(..., progress=callback)` reports `sync.step.started`, `sync.batch` (after each
+committed batch), `sync.step.finished` and `sync.step.failed`, with step names and counts only.
+The scheduler stores them as `job_events` on the run; the desktop app reads them through
+`GET /api/v1/desktop/jobs/{id}`. A failing reporter never affects the sync.
+
 ## Configuration
 
 ```
@@ -111,7 +119,7 @@ EI_EDUEXPORT_URL=https://...           # https required
 EI_EDUEXPORT_KEY_ID=...
 EI_EDUEXPORT_SECRET=...                # HMAC key, never logged
 EI_EDUEXPORT_SOURCE_ID=<data source uuid>
-EI_EDUEXPORT_INTERVAL_HOURS=6
+# Interval: scheduler_state.interval_hours (default 48 h), not an env var.
 EI_EDUEXPORT_REAL_DATA_APPROVED=false
 ```
 

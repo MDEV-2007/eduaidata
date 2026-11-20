@@ -9,7 +9,7 @@ from typing import Any
 from eduintel.core.config import Settings
 from eduintel.modules.ingestion.pipeline import PipelineDeps
 from eduintel.modules.sync.client import EduExportClient
-from eduintel.modules.sync.engine import SyncError, sync_source
+from eduintel.modules.sync.engine import Progress, SyncError, sync_source
 
 
 def client_from(settings: Settings) -> EduExportClient:
@@ -22,7 +22,9 @@ def client_from(settings: Settings) -> EduExportClient:
     )
 
 
-async def run_configured(deps: PipelineDeps) -> list[dict[str, Any]]:
+async def run_configured(
+    deps: PipelineDeps, progress: Progress | None = None
+) -> list[dict[str, Any]]:
     settings = deps.settings
     client = client_from(settings)
     try:
@@ -32,6 +34,7 @@ async def run_configured(deps: PipelineDeps) -> list[dict[str, Any]]:
             uuid.UUID(settings.eduexport_source_id or ""),
             page_size=settings.eduexport_page_size,
             batch_records=settings.eduexport_batch_records,
+            progress=progress,
         )
     finally:
         await client.aclose()

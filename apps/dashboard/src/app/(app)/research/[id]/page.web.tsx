@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useRouteId } from "@/lib/routes";
 import { useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Input, Label, Select, SyntheticBadge, Table, Td, Textarea } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
@@ -300,7 +300,7 @@ function Exports({ detail }: { detail: ProjectDetail }) {
 }
 
 export default function ProjectPage() {
-  const { id } = useParams<{ id: string }>();
+  const id = useRouteId();
   const { data: me } = useMe();
   const detail = useQuery({ queryKey: ["research-project", id], queryFn: () => api<ProjectDetail>(`/research/projects/${id}`) });
   if (detail.error) return <Alert>{(detail.error as ApiError).message}</Alert>;

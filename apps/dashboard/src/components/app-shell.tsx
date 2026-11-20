@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { Button, cn } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
+import { IS_DESKTOP } from "@/lib/routes";
 import { can, formatRole, useMe } from "@/lib/session";
 
 interface NavItem {
@@ -15,7 +16,14 @@ interface NavItem {
 }
 
 const NAV: { section: string | null; items: NavItem[] }[] = [
-  { section: null, items: [{ href: "/", label: "Overview" }] },
+  {
+    section: null,
+    items: [
+      // Desktop build: back to the dark workstation from the platform console.
+      ...(IS_DESKTOP ? [{ href: "/desktop/", label: "← Workstation" }] : []),
+      { href: "/", label: "Overview" },
+    ],
+  },
   {
     section: "Analytics",
     items: [
@@ -110,7 +118,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                 ) : null}
                 {items.map((item) => {
                   const active =
-                    item.href === "/" || item.href === "/analytics" || item.href === "/research"
+                    item.href === "/desktop/"
+                      ? false
+                      : item.href === "/" || item.href === "/analytics" || item.href === "/research"
                       ? pathname === item.href
                       : pathname.startsWith(item.href);
                   return (
