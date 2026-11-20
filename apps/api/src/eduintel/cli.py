@@ -13,6 +13,7 @@ import tarfile
 import tempfile
 import uuid
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import select
 
@@ -181,6 +182,12 @@ async def _sync_command(args: argparse.Namespace) -> int:
 
     settings = get_settings()
     db = Database(settings.database_url.get_secret_value())
+    if args.sync_cmd == "probe":
+        # Needs only the database (contracts, source) and the export; no store, no ClickHouse.
+        try:
+            return await _probe(args, settings, db)
+        finally:
+            await db.dispose()
     deps = PipelineDeps(
         settings=settings,
         sessionmaker=db.sessionmaker,
@@ -222,6 +229,78 @@ async def _sync_command(args: argparse.Namespace) -> int:
     finally:
         await deps.clickhouse.close()
         await db.dispose()
+
+
+async def _probe(args: argparse.Namespace, settings: Any, db: Database) -> int:
+    """``sync probe``: manifest + one small page per dataset, validated in memory; no writes
+    (a real source gets one audit entry with counts only)."""
+    import httpx  # noqa: PLC0415
+
+    from eduintel.modules.audit.service import Outcome, record  # noqa: PLC0415
+    from eduintel.modules.sync.client import EduExportClient  # noqa: PLC0415
+    from eduintel.modules.sync.engine import SYSTEM, SyncError  # noqa: PLC0415
+    from eduintel.modules.sync.probe import probe_source  # noqa: PLC0415
+    from eduintel.modules.sync.runner import client_from  # noqa: PLC0415
+    from eduintel.modules.sync.simulator import EduExportSimulator  # noqa: PLC0415
+
+    with tempfile.TemporaryDirectory(prefix="ei-probe-") as tmp:
+        if args.simulator:
+            if not args.source:
+                print("--simulator needs --source <synthetic source id>", file=sys.stderr)
+                return 2
+            try:
+                source_id = uuid.UUID(args.source)
+            except ValueError:
+                print("--source must be a data source id (UUID)", file=sys.stderr)
+                return 2
+            sim = EduExportSimulator(Path(tmp), key_id="demo", secret=_DEMO_SECRET)
+            client = EduExportClient(
+                "http://simulator.invalid",
+                "demo",
+                _DEMO_SECRET,
+                http=httpx.AsyncClient(transport=httpx.MockTransport(sim.handler)),
+                allow_insecure=True,
+            )
+        else:
+            if args.source:
+                print(
+                    "--source is only for --simulator; the configured source is probed",
+                    file=sys.stderr,
+                )
+                return 2
+            try:
+                client = client_from(settings)
+                source_id = uuid.UUID(settings.eduexport_source_id or "")
+            except (SyncError, ValueError) as exc:
+                print(f"refused: {exc}", file=sys.stderr)
+                return 3
+        try:
+            report = await probe_source(
+                settings, db.sessionmaker, client, source_id, limit=args.limit
+            )
+        except SyncError as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 3
+        finally:
+            await client.aclose()
+    if not report["source"]["is_synthetic"]:
+        async with db.sessionmaker() as session:
+            record(
+                session,
+                SYSTEM,
+                action="sync.probe",
+                outcome=Outcome.FAILURE if report["problems"] else Outcome.SUCCESS,
+                resource_type="data_source",
+                resource_id=source_id,
+                metadata={
+                    "limit": report["limit"],
+                    "received": {d: e.get("received") for d, e in report["datasets"].items()},
+                    "problems": len(report["problems"]),
+                },
+            )
+            await session.commit()
+    print(json.dumps(report, indent=2, default=str))
+    return 0 if not report["problems"] else 1
 
 
 def _backup_command(args: argparse.Namespace) -> int:  # noqa: PLR0911
@@ -333,6 +412,14 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     reset.add_argument("--source", required=True, help="data source id")
     reset.add_argument("--confirm-source", required=True, help="the same id again")
     reset.add_argument("--reason", required=True, help="why (written to the audit log)")
+    probe = ssub.add_parser(
+        "probe",
+        help="Read-only first contact: manifest + one small page per dataset, validated in "
+        "memory, nothing imported",
+    )
+    probe.add_argument("--limit", type=int, default=100, help="records per dataset (max 500)")
+    probe.add_argument("--simulator", action="store_true", help="probe the built-in simulator")
+    probe.add_argument("--source", help="synthetic source id (only with --simulator)")
     demo = ssub.add_parser("demo", help="Pull a SYNTHETIC source from the built-in simulator")
     demo.add_argument("--source", required=True, help="id of a synthetic data source")
     demo.add_argument("--seed", type=int, default=7)

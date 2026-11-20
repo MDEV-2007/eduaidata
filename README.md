@@ -64,6 +64,7 @@ docker compose exec api eduintel create-superadmin --email you@example.com --nam
 | `scripts\dev.ps1 status` | containers, localhost binding, real-data / MFA flags (booleans only) |
 | `scripts\dev.ps1 test` (`-Pytest "tests/test_sync.py"`) | API tests on isolated databases (below) |
 | `scripts\dev.ps1 demo` / `demo -Source <id>` | list synthetic sources / pull one from the built-in simulator |
+| `scripts\dev.ps1 probe` / `probe -Source <id>` | read-only check of the configured source / of the simulator: manifest + one small page per dataset validated in memory, nothing imported |
 | `scripts\dev.ps1 down` | stop containers; volumes and data are kept |
 
 Open http://localhost:8080 (port from `HTTP_PORT`). By default the super admin must enroll
