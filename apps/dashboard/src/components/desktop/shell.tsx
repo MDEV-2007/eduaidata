@@ -18,7 +18,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { cn } from "@/components/ui";
 import { ConnectionBanner, ConnectionScreen } from "@/components/desktop/connection";
-import { Dot, type Tone } from "@/components/desktop/kit";
+import { Dot, Notice, type Tone } from "@/components/desktop/kit";
 import { ApiError, api } from "@/lib/api";
 import { isConnectivityError } from "@/lib/connection";
 import { useDesktopStatus } from "@/lib/desktop";
@@ -153,6 +153,17 @@ export function DesktopShell({ children }: { children: ReactNode }) {
         </header>
         <main className="flex-1 overflow-y-auto px-6 py-6">
           <ConnectionBanner />
+          {me.mfa_enrollment_required ? (
+            <div className="mb-4">
+              <Notice tone="warn">
+                Your role has privileged access, so its permissions stay disabled until you enroll an
+                authenticator app.{" "}
+                <Link href="/" className="underline">
+                  Enroll in the platform console
+                </Link>
+              </Notice>
+            </div>
+          ) : null}
           {children}
         </main>
       </div>
