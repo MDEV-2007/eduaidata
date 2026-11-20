@@ -132,3 +132,27 @@ Medium:
 | 12 | Scheduler reliability | Tests pass (catch-up, backoff, lock, stale recovery) |
 | 13 | Monitoring and logging | job_events, Logs page, ensure-stack log; Prometheus profile optional |
 | 14 | Recovery and rollback | Documented (§3); downgrade rehearsed |
+
+## 9. Main local stack upgrade (2026-11-20, owner-approved, local only)
+
+- Pre-checks: backup `20261120T041419Z-manual` listed (`local=1`, archived) and scratch restore
+  re-run: passed (11 PG tables, 8 CH tables, 9,564,261 rows); no `restore_check` /
+  `restore_ei_*` left behind. No scheduled backup due before 2026-11-21 04:14Z, so local
+  retention could not remove a copy during the upgrade.
+- 0009 unchanged since `92e5387`: 4 `create_table`, 5 `create_index`, nothing else. ClickHouse:
+  7/7 migrations applied, stored checksums match the files (no-op).
+- `.env`: `EI_EDUEXPORT_URL`, `_KEY_ID`, `_SECRET` cleared (values not displayed);
+  `EI_EDUEXPORT_REAL_DATA_APPROVED=false` kept. Rollback images tagged `eduintel-*:pre-0009`.
+- Command: `docker compose -f docker-compose.yml -f docker-compose.dev.yml -f docker-compose.desktop.yml build`
+  then `up -d` (this PC also uses the dev override for the loopback DB ports 5442/8124).
+  Recreated: migrate, api, worker, backup, dashboard, nginx. Untouched: postgres, clickhouse,
+  redis, objectstore and their volumes.
+- Results: Alembic `0009`; migrate log "ClickHouse migrations applied: none"; exact row counts of
+  all 20 PostgreSQL and 10 ClickHouse tables identical before/after (19,558,492 CH rows); volumes
+  identical; all containers up, restart count 0; nginx `127.0.0.1:8080` only (netstat), the LAN
+  address refuses; desktop endpoints answer 401 unauthenticated (route present, was 404);
+  in-container service check: PostgreSQL, ClickHouse, Redis healthy, worker running, scheduler
+  `eduexport_sync` disabled, gate `source_not_configured`, export URL/secret empty in api and
+  worker; worker/api/backup logs: no outbound export requests, no errors.
+- Desktop app now uses `127.0.0.1:8080` (stack folder = repository); its start-up requests reach
+  nginx. Sign-in with a real account (password + MFA) is left to the owner.
