@@ -1,0 +1,70 @@
+{
+  "_note": "SYNTHETIC example payloads for eduexport v1.5.0. Invented values; no real learner, test or question. Validated by apps/api/tests/test_contract_examples.py.",
+  "manifest": {
+    "contract": "manifest",
+    "contract_version": "1.5.0",
+    "generated_at": "2026-11-20T02:00:00Z",
+    "is_synthetic": true,
+    "max_page_size": 5000,
+    "datasets": {
+      "assessment_attempts": {"fields": ["attempt_key", "learner_pseudonym", "assessment_key", "subject_key", "grade_level", "assessment_type", "assessment_date", "question_count", "correct_count", "incorrect_count", "unanswered_count", "total_score", "normalized_score", "completion_duration_s", "assessment_version"], "modes": ["snapshot", "changes"]},
+      "question_responses": {"fields": ["attempt_key", "question_key", "subject_key", "topic_key", "learner_pseudonym", "is_correct", "response_time_ms", "response_date", "question_version"], "modes": ["snapshot", "changes"]},
+      "labels": {"fields": ["kind", "key", "label"], "modes": ["snapshot"]},
+      "deletions": {"fields": ["learner_pseudonym", "deleted_at"], "modes": ["snapshot"]},
+      "invalidations": {"fields": ["attempt_key", "question_key", "reason", "source_revision"], "modes": ["snapshot"]},
+      "change_head": {"fields": ["source_revision"], "modes": ["snapshot"]}
+    }
+  },
+  "assessment_attempts": {
+    "contract": "assessment_attempts",
+    "contract_version": "1.5.0",
+    "generated_at": "2026-11-20T02:00:00Z",
+    "is_synthetic": true,
+    "records": [
+      {"attempt_key": "att:900001", "learner_pseudonym": "syn-6f1c2a9e0b7d4c31", "assessment_key": "test:7001", "subject_key": "subj:11", "grade_level": 0, "assessment_type": "practice", "assessment_date": "2026-11-18", "question_count": 20, "correct_count": 14, "incorrect_count": 5, "unanswered_count": 1, "total_score": 14, "normalized_score": 70.0, "completion_duration_s": 1260, "assessment_version": 3}
+    ],
+    "next_cursor": "eyJzeW50aGV0aWMiOjF9",
+    "has_more": true
+  },
+  "assessment_attempts_changes": {
+    "contract": "assessment_attempts",
+    "contract_version": "1.5.0",
+    "generated_at": "2026-11-20T02:00:00Z",
+    "is_synthetic": true,
+    "records": [
+      {"attempt_key": "att:900001", "learner_pseudonym": "syn-6f1c2a9e0b7d4c31", "assessment_key": "test:7001", "subject_key": "subj:11", "grade_level": 0, "assessment_type": "practice", "assessment_date": "2026-11-18", "question_count": 20, "correct_count": 15, "incorrect_count": 4, "unanswered_count": 1, "total_score": 15, "normalized_score": 75.0, "completion_duration_s": 1260, "assessment_version": 3, "source_revision": 41877}
+    ],
+    "next_cursor": "eyJ0eCI6NDE4Nzd9",
+    "has_more": false
+  },
+  "question_responses": {
+    "contract": "question_responses",
+    "contract_version": "1.5.0",
+    "generated_at": "2026-11-20T02:00:00Z",
+    "is_synthetic": true,
+    "records": [
+      {"attempt_key": "att:900001", "question_key": "q:55001", "subject_key": "subj:11", "topic_key": "topic:301", "learner_pseudonym": "syn-6f1c2a9e0b7d4c31", "is_correct": true, "response_time_ms": 41000, "response_date": "2026-11-18", "question_version": 2},
+      {"attempt_key": "att:900001", "question_key": "q:55002", "subject_key": "subj:11", "topic_key": null, "learner_pseudonym": "syn-6f1c2a9e0b7d4c31", "is_correct": null, "response_time_ms": null, "response_date": "2026-11-18", "question_version": null}
+    ],
+    "next_cursor": null,
+    "has_more": false
+  },
+  "deletions": {
+    "contract": "deletions",
+    "contract_version": "1.5.0",
+    "generated_at": "2026-11-20T02:00:00Z",
+    "is_synthetic": true,
+    "records": [{"learner_pseudonym": "syn-0a9b8c7d6e5f4a3b", "deleted_at": "2026-11-19"}],
+    "next_cursor": "eyJpZCI6MX0",
+    "has_more": false
+  },
+  "invalidations": {
+    "contract": "invalidations",
+    "contract_version": "1.5.0",
+    "generated_at": "2026-11-20T02:00:00Z",
+    "is_synthetic": true,
+    "records": [{"attempt_key": "att:900002", "question_key": null, "reason": "cheating_flagged", "source_revision": 41880}],
+    "next_cursor": "eyJ0eCI6NDE4ODB9",
+    "has_more": false
+  }
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Activity, CalendarClock, History, Lock, Pause, Play, PlayCircle, Table2 } from "lucide-react";
+import { Activity, CalendarClock, Cable, History, Lock, Pause, Play, PlayCircle, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import {
@@ -21,6 +21,7 @@ import { RunProgress } from "@/components/desktop/run";
 import { ApiError, api } from "@/lib/api";
 import {
   SYNC_KIND,
+  SYNC_MODE,
   count,
   isActive,
   gateReason,
@@ -30,6 +31,7 @@ import {
   useJobs,
   useScheduler,
   useSyncStates,
+  type DesktopStatus,
   type SchedulerState,
 } from "@/lib/desktop";
 import { can, useMe } from "@/lib/session";
@@ -125,6 +127,33 @@ function ScheduleControls({
   );
 }
 
+function DataSource({ sync, interval }: { sync: DesktopStatus["sync"]; interval: number }) {
+  const mode = SYNC_MODE[sync.mode];
+  const contracts = Object.entries(sync.export.contract_versions);
+  return (
+    <div className="space-y-3">
+      <StatusText tone={mode.tone}>{mode.label}</StatusText>
+      <p className="text-sm text-zinc-400">{mode.detail}</p>
+      <KeyValues
+        rows={[
+          ["Source", sync.source ? sync.source.name : "—"],
+          ["Export host", sync.export.host ?? "not configured"],
+          ["Service key", sync.export.key_configured ? "configured (stored server-side)" : "not configured"],
+          [
+            "Active contracts",
+            contracts.length ? contracts.map(([d, v]) => `${d} ${v}`).join(", ") : "none",
+          ],
+          ["Interval", `every ${interval} hours`],
+        ]}
+      />
+      <p className="text-xs text-zinc-500">
+        The URL and key are set in the stack&apos;s .env by an administrator, never in this window; the app never
+        receives the key.
+      </p>
+    </div>
+  );
+}
+
 export default function SyncPage() {
   const me = useMe();
   const scheduler = useScheduler();
@@ -146,6 +175,11 @@ export default function SyncPage() {
       <QueryState isPending={scheduler.isPending} error={scheduler.error} />
       {state ? (
         <div className="grid grid-cols-12 gap-4">
+          {status.data ? (
+            <Panel title="Data source" icon={<Cable className="size-3.5" />} className="col-span-12">
+              <DataSource sync={status.data.sync} interval={state.interval_hours} />
+            </Panel>
+          ) : null}
           <Panel title="Schedule" icon={<CalendarClock className="size-3.5" />} className="col-span-12 lg:col-span-7">
             <div className="mb-4 grid grid-cols-2 gap-4">
               <KeyValues

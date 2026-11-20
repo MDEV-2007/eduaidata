@@ -11,6 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi.concurrency import run_in_threadpool
 from redis.asyncio import Redis
@@ -123,7 +124,27 @@ async def _sync(session: AsyncSession, settings: Settings) -> dict[str, Any]:
             .limit(1)
         )
     ).first()
+    contracts: dict[str, str] = {}
+    if source is not None:
+        contracts = {
+            dataset: version
+            for dataset, version in (
+                await session.execute(
+                    select(DataContract.dataset, DataContract.version).where(
+                        DataContract.source_id == source.id,
+                        DataContract.status == ContractStatus.ACTIVE.value,
+                    )
+                )
+            ).all()
+        }
     return {
+        "mode": sync_mode(settings, source),
+        # Host only: never the path, the key id's secret or anything that authenticates.
+        "export": {
+            "host": urlsplit(settings.eduexport_url or "").hostname,
+            "key_configured": bool(settings.eduexport_key_id and settings.eduexport_secret),
+            "contract_versions": contracts,
+        },
         "configured": settings.eduexport_enabled,
         "real_data_approved": settings.eduexport_real_data_approved,
         "source": (
@@ -145,6 +166,16 @@ async def _sync(session: AsyncSession, settings: Settings) -> dict[str, Any]:
             else None
         ),
     }
+
+
+def sync_mode(settings: Settings, source: DataSource | None) -> str:
+    """synthetic | not_configured | real_not_approved | real_approved (approval != connected:
+    a run may still fail; the run history says whether data actually arrived)."""
+    if source is not None and source.is_synthetic:
+        return "synthetic"
+    if not settings.eduexport_enabled or source is None:
+        return "not_configured"
+    return "real_approved" if settings.eduexport_real_data_approved else "real_not_approved"
 
 
 async def _jobs(session: AsyncSession) -> dict[str, Any]:
@@ -261,6 +292,9 @@ def run_progress(run: JobRun, events: list[JobEvent]) -> dict[str, Any]:
                 "state": "running",
                 "records": 0,
                 "batches": 0,
+                "received": 0,
+                "duplicates": 0,
+                "rejected": 0,
                 "error": None,
                 "started_at": _iso(event.ts),
                 "finished_at": None,
@@ -269,6 +303,9 @@ def run_progress(run: JobRun, events: list[JobEvent]) -> dict[str, Any]:
         if event.event in ("sync.batch", "sync.step.finished"):
             step["records"] = _count(details.get("records"))
             step["batches"] = _count(details.get("batches"))
+        if event.event == "sync.step.finished":
+            for key in ("received", "duplicates", "rejected"):
+                step[key] = _count(details.get(key))
         if event.event in ("sync.step.finished", "sync.step.failed"):
             error = details.get("error")
             step["error"] = error if isinstance(error, str) else None

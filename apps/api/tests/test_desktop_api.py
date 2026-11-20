@@ -36,6 +36,12 @@ async def test_status_reports_real_state_without_secrets(
     assert body["services"]["postgres"]["healthy"] is True
     assert body["worker"]["state"] == "unknown"
     assert body["sync"]["configured"] is False and body["sync"]["real_data_approved"] is False
+    assert body["sync"]["mode"] == "not_configured"
+    assert body["sync"]["export"] == {
+        "host": None,
+        "key_configured": False,
+        "contract_versions": {},
+    }
     assert "secret" not in str(body).lower() and "password" not in str(body).lower()
 
     worker_id = f"w:{uuid.uuid4().hex[:8]}"
@@ -167,3 +173,25 @@ async def test_job_detail_derives_step_progress(
 
     assert (await admin.get(f"/api/v1/desktop/jobs/{uuid.uuid4()}")).status_code == 404
     assert (await admin.get("/api/v1/desktop/jobs/not-a-uuid")).status_code == 422
+
+
+def test_sync_mode_never_reports_a_real_source_as_approved_without_the_flag() -> None:
+    from eduintel.core.config import Settings  # noqa: PLC0415
+    from eduintel.modules.data_sources.models import DataSource  # noqa: PLC0415
+    from eduintel.modules.desktop.service import sync_mode  # noqa: PLC0415
+
+    base = {"jwt_secret": "x" * 40, "database_url": "postgresql+asyncpg://u:p@h/d"}
+    configured = {
+        **base,
+        "eduexport_url": "https://source.example",
+        "eduexport_key_id": "k",
+        "eduexport_secret": "s" * 40,
+        "eduexport_source_id": str(uuid.uuid4()),
+    }
+    real, synthetic = DataSource(is_synthetic=False), DataSource(is_synthetic=True)
+    assert sync_mode(Settings(**base), None) == "not_configured"
+    assert sync_mode(Settings(**base), real) == "not_configured"
+    assert sync_mode(Settings(**configured), synthetic) == "synthetic"
+    assert sync_mode(Settings(**configured), real) == "real_not_approved"
+    approved = Settings(**configured, eduexport_real_data_approved=True)
+    assert sync_mode(approved, real) == "real_approved"

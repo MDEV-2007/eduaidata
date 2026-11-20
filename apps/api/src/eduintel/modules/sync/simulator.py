@@ -62,6 +62,7 @@ class EduExportSimulator:
         # change feed. ``feed_version`` only changes the reported contract version.
         self.change_feed = change_feed
         self.contract_version = feed_version if change_feed else "1.0.0"
+        self.manifest_override: str | dict[str, Any] | None = None
         self.changes: list[dict[str, Any]] = []
         # Source transactions: a change is logged (and gets its seq) when it is written,
         # but only becomes visible when its transaction commits, like PostgreSQL rows.
@@ -206,6 +207,33 @@ class EduExportSimulator:
                 records.append({**row, "source_revision": latest[key]})
         return records, next_cursor, more
 
+    def _manifest(self) -> httpx.Response:
+        """GET /manifest as eduexport serves it; ``manifest_override`` lets tests break it."""
+        if self.manifest_override == "missing":
+            return httpx.Response(404, json={"detail": "not found"})
+        names = [d for d in self.data if d not in ("change_head",)]
+        if self.change_feed:
+            names += ["invalidations", "change_head"]
+        body: dict[str, Any] = {
+            "contract": "manifest",
+            "contract_version": self.contract_version,
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "is_synthetic": self.is_synthetic,
+            "datasets": {
+                name: {
+                    "fields": [],
+                    "modes": ["snapshot", "changes"]
+                    if self.change_feed and name in ("assessment_attempts", "question_responses")
+                    else ["snapshot"],
+                }
+                for name in names
+            },
+            "max_page_size": 5000,
+        }
+        if isinstance(self.manifest_override, dict):
+            body.update(self.manifest_override)
+        return httpx.Response(200, json=body)
+
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests += 1
         if self.fail_next:
@@ -222,6 +250,8 @@ class EduExportSimulator:
         ):
             return httpx.Response(401, json={"detail": "bad signature"})
         dataset = request.url.path.rsplit("/", 1)[1]
+        if dataset == "manifest":
+            return self._manifest()
         feed_dataset = dataset in ("change_head", "invalidations")
         if (dataset not in self.data and not feed_dataset) or (
             feed_dataset and not self.change_feed
