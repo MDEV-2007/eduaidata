@@ -22,6 +22,7 @@ items in §2 must be verified with evidence before activation.
 | Deletion propagation: deletions/invalidations feeds erase bronze/silver rows and rebuild gold | `warehouse/erasure.py` |
 | Retention: silver 24 months (contract `retention`), job events 30 days, backups per policy | contracts, `jobs/service.py`, BACKUP_STRATEGY |
 | Access separation: export endpoints only accept service signatures (user sessions, even superuser, get 401); desktop reads need platform admin, changes need super admin | IlmIldizi tests; `desktop/router.py` |
+| Four-eyes on real data: real-source contracts and real dataset versions (gold publication, silver training approval) cannot be reviewed by whoever authored, imported, requested the sync or changed the schedule; audit records `imported_by` and the reviewer | `data_sources/service.py`, `datasets/service.py` |
 | Disclosure control on gold (k-thresholds) | [../DATA_GOVERNANCE.md](../DATA_GOVERNANCE.md) |
 
 ## 2. Organizational requirements (to be verified separately)
