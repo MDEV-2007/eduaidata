@@ -76,7 +76,8 @@ Write-Check "Apps & features entry (HKCU, no machine-wide key)" ($null -ne $unin
 Write-Check "packaged desktop UI" (Test-Path (Join-Path $InstallDir "resources\ui\desktop\index.html"))
 Write-Check "no scheduled task before the user enables it" (-not (Test-Task))
 
-# 2. Security self-test (hidden window)
+# 2. Security self-test (hidden window; needs no other instance running)
+Get-Process EduIntelligence -ErrorAction SilentlyContinue | Stop-Process -Force
 $r = Invoke-App @("--self-test")
 Write-Check "window security self-test" (($r.Code -eq 0) -and ($r.Output -match "SELF-TEST PASS")) $r.Output
 

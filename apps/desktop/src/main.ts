@@ -490,7 +490,13 @@ if (ENSURE) {
       app.exit(1);
     });
 } else if (!app.requestSingleInstanceLock()) {
-  app.quit();
+  if (SELF_TEST) {
+    // Another instance holds the lock: nothing was tested, so this must not look like a pass.
+    process.stdout.write("SELF-TEST FAIL another EduIntelligence instance is running; quit it first\n");
+    app.exit(1);
+  } else {
+    app.quit();
+  }
 } else {
   app.on("second-instance", showWindow);
   app.on("before-quit", () => {
