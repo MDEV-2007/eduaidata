@@ -196,7 +196,10 @@ async def _sync_command(args: argparse.Namespace) -> int:
     )
     try:
         if args.sync_cmd == "run":
-            print(json.dumps(await run_configured(deps), indent=2, default=str))
+            run_results = await run_configured(
+                deps, max_batches=args.max_batches, batch_records=args.batch_records
+            )
+            print(json.dumps(run_results, indent=2, default=str))
             return 0
         if args.sync_cmd == "purge":
             return await _purge(args, settings, deps)
@@ -457,7 +460,13 @@ def main(argv: list[str] | None = None) -> int:  # noqa: PLR0911, PLR0915
     mdoc.add_argument("--out", default="docs/METRIC_REGISTRY.md")
     sync = sub.add_parser("sync", help="Pull sync: run (configured source) | demo (simulator)")
     ssub = sync.add_subparsers(dest="sync_cmd", required=True)
-    ssub.add_parser("run")
+    srun = ssub.add_parser("run", help="Pull the configured source (same gate as the scheduler)")
+    srun.add_argument(
+        "--max-batches",
+        type=int,
+        help="stop after N committed batches per dataset (bounded pilot; next run continues)",
+    )
+    srun.add_argument("--batch-records", type=int, help="records per batch for this run (min 100)")
     purge = ssub.add_parser(
         "purge",
         help="Remove one source's imported data (dry run unless --execute; audited)",

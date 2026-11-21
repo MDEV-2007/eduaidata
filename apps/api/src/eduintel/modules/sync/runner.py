@@ -23,17 +23,31 @@ def client_from(settings: Settings) -> EduExportClient:
 
 
 async def run_configured(
-    deps: PipelineDeps, progress: Progress | None = None
+    deps: PipelineDeps,
+    progress: Progress | None = None,
+    *,
+    max_batches: int | None = None,
+    batch_records: int | None = None,
 ) -> list[dict[str, Any]]:
+    """Pull the configured source. ``max_batches``/``batch_records`` bound a run (e.g. a
+    first controlled pilot): it stops after that many committed batches per dataset and
+    the next run continues from the saved cursor. Same gate as an unbounded run."""
     settings = deps.settings
+    if max_batches is not None and max_batches < 1:
+        raise SyncError("max_batches must be at least 1")
+    if batch_records is not None and batch_records < 100:
+        raise SyncError("batch_records must be at least 100")
     client = client_from(settings)
     try:
         results = await sync_source(
             deps,
             client,
             uuid.UUID(settings.eduexport_source_id or ""),
-            page_size=settings.eduexport_page_size,
-            batch_records=settings.eduexport_batch_records,
+            page_size=min(
+                settings.eduexport_page_size, batch_records or settings.eduexport_page_size
+            ),
+            batch_records=batch_records or settings.eduexport_batch_records,
+            max_batches=max_batches,
             progress=progress,
         )
     finally:
