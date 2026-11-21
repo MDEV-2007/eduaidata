@@ -1,8 +1,29 @@
 # EduIntelligence — final pitch-readiness audit
 
-Date: 2026-11-21. Base: `main` at `e7d1684` (= `origin/main`). Local fixes on branch
-`fix/worker-clickhouse-lifecycle`, not committed. Evidence below was collected on this date
+Date: 2026-11-21. Base: `main` at `e7d1684`; lifecycle fix merged as PR #12 (`9e0e14a`, CI 5/5
+green) and deployed to the local stack; bounded first-import option on branch
+`feat/bounded-sync-run` (see §5). Evidence below was collected on this date
 unless marked "earlier" (2026-11-20, same session).
+
+## Update 2026-11-21 (afternoon)
+
+- PR #12 merged (`9e0e14a`), CI 5/5 green; local api and worker rebuilt from it (rollback tags
+  `pre-9e0e14a`); `/ready` ok; worker restart shows a clean shutdown, no unclosed-client
+  warnings.
+- New gap found and fixed (branch `feat/bounded-sync-run`, not committed): `eduintel sync run`
+  had no way to bound the first real import (it would pull the whole snapshot). Added
+  `--max-batches N --batch-records M`; same gate, next run resumes from the cursor.
+  Tests: `tests/test_sync_bounded_run.py` (bounded run then resume imports every record exactly
+  once; invalid bounds rejected before any connection).
+  Full suite with this change: 203 passed, 1 skipped, 0 failed; ruff, format and mypy clean.
+- Source check (unauthenticated, 2026-11-21): `GET https://ilmildizi.uz/api/eduexport/v1/manifest`
+  → `404 {"detail": "not found"}`, TLS verify 0: export installed but disabled (no keys).
+- Local config presence: `EI_EDUEXPORT_URL/KEY_ID/SECRET` empty, `SOURCE_ID` set, approved
+  `false`.
+- Runbook with approvals, stages A–L and validation queries:
+  `docs/REAL_DATA_INTEGRATION_RUNBOOK.md`.
+- `ei_gold.student_performance` (per-learner table from migration 0002) is created but read by
+  no code path; P3: drop or document before real data.
 
 ## 1. Executive verdict
 
