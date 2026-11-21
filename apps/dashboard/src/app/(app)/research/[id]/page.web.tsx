@@ -19,10 +19,11 @@ import {
   formatStat,
 } from "@/lib/research";
 import { can, formatDate, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 const DIMENSION_LABEL: Record<string, string> = {
   grade_level: "Grade",
-  assessment_type: "Assessment type",
+  assessment_type: tr("Assessment type"),
   subject_id: "Subject",
   topic_id: "Topic",
   period: "Month",
@@ -84,11 +85,11 @@ function AddAnalysis({ detail }: { detail: ProjectDetail }) {
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-4">
       <div className="md:col-span-2">
-        <Label htmlFor="a-title">Title</Label>
+        <Label htmlFor="a-title">{tr("Title")}</Label>
         <Input id="a-title" value={title} onChange={(e) => setTitle(e.target.value)} minLength={3} required />
       </div>
       <div className="md:col-span-2">
-        <Label htmlFor="a-type">Analysis</Label>
+        <Label htmlFor="a-type">{tr("Analysis")}</Label>
         <Select id="a-type" value={type} onChange={(e) => setType(e.target.value as AnalysisType)}>
           {Object.entries(ANALYSIS_TYPES).map(([value, label]) => (
             <option key={value} value={value}>
@@ -99,7 +100,7 @@ function AddAnalysis({ detail }: { detail: ProjectDetail }) {
       </div>
       {type === "anova" || twoGroups ? (
         <div>
-          <Label htmlFor="a-dim">Group by</Label>
+          <Label htmlFor="a-dim">{tr("Group by")}</Label>
           <Select id="a-dim" value={dimension} onChange={(e) => { setDimension(e.target.value); setGroupA(""); setGroupB(""); }}>
             {dimensions.map((d) => (
               <option key={d} value={d}>
@@ -117,7 +118,7 @@ function AddAnalysis({ detail }: { detail: ProjectDetail }) {
                 <Input id={id} placeholder="YYYY-MM-01" value={value} onChange={(e) => setter(e.target.value)} required />
               ) : (
                 <Select id={id} value={value} onChange={(e) => setter(e.target.value)} required>
-                  <option value="">Select…</option>
+                  <option value="">{tr("Select…")}</option>
                   {choices.map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
@@ -130,9 +131,9 @@ function AddAnalysis({ detail }: { detail: ProjectDetail }) {
         : null}
       {type === "model_evaluation" ? (
         <div className="md:col-span-2">
-          <Label htmlFor="a-model">Model version</Label>
+          <Label htmlFor="a-model">{tr("Model version")}</Label>
           <Select id="a-model" value={modelId} onChange={(e) => setModelId(e.target.value)} required>
-            <option value="">Select…</option>
+            <option value="">{tr("Select…")}</option>
             {models.data
               ?.filter((m) => m.is_synthetic === project.is_synthetic && m.training_status === "trained")
               .map((m) => (
@@ -145,7 +146,7 @@ function AddAnalysis({ detail }: { detail: ProjectDetail }) {
       ) : null}
       <div className="flex items-end">
         <Button type="submit" disabled={add.isPending}>
-          {add.isPending ? "Running…" : "Run analysis"}
+          {add.isPending ? tr("Running…") : tr("Run analysis")}
         </Button>
       </div>
       {add.error ? (
@@ -177,14 +178,14 @@ function AnalysisCard({ analysis, projectId }: { analysis: Analysis; projectId: 
         </div>
         <div className="flex items-center gap-2">
           {analysis.reproduced === null ? (
-            <Badge>not re-run</Badge>
+            <Badge>{tr("not re-run")}</Badge>
           ) : analysis.reproduced ? (
             <Badge tone="success">reproduced ({analysis.reruns})</Badge>
           ) : (
-            <Badge tone="danger">NOT reproduced</Badge>
+            <Badge tone="danger">{tr("NOT reproduced")}</Badge>
           )}
           <Button variant="secondary" onClick={() => rerun.mutate()} disabled={rerun.isPending}>
-            Re-run
+            {tr("Re-run")}
           </Button>
         </div>
       </div>
@@ -242,7 +243,7 @@ function Exports({ detail }: { detail: ProjectDetail }) {
         className="grid grid-cols-1 gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-4"
       >
         <div>
-          <Label htmlFor="e-table">Gold table</Label>
+          <Label htmlFor="e-table">{tr("Gold table")}</Label>
           <Select id="e-table" value={table} onChange={(e) => setTable(e.target.value)}>
             {["performance_cells", "assessment_cells", "topic_cells", "question_cells"].map((t) => (
               <option key={t} value={t}>
@@ -252,7 +253,7 @@ function Exports({ detail }: { detail: ProjectDetail }) {
           </Select>
         </div>
         <div>
-          <Label htmlFor="e-format">Format</Label>
+          <Label htmlFor="e-format">{tr("Format")}</Label>
           <Select id="e-format" value={format} onChange={(e) => setFormat(e.target.value)}>
             <option value="csv">CSV</option>
             <option value="parquet">Parquet</option>
@@ -264,7 +265,7 @@ function Exports({ detail }: { detail: ProjectDetail }) {
         </div>
         <div>
           <Button type="submit" variant="secondary" disabled={request.isPending}>
-            Request export
+            {tr("Request export")}
           </Button>
         </div>
         {request.error ? (
@@ -274,7 +275,7 @@ function Exports({ detail }: { detail: ProjectDetail }) {
         ) : null}
       </form>
       <Table head={["Table", "Format", "Status", "Requested", "Expires", "Downloads", ""]}>
-        {detail.exports.length === 0 ? <EmptyRow colSpan={7}>No export requests.</EmptyRow> : null}
+        {detail.exports.length === 0 ? <EmptyRow colSpan={7}>{tr("No export requests.")}</EmptyRow> : null}
         {detail.exports.map((e) => (
           <tr key={e.id}>
             <Td className="font-mono text-xs">{e.gold_table}</Td>
@@ -288,7 +289,7 @@ function Exports({ detail }: { detail: ProjectDetail }) {
             <Td className="text-right">
               {e.status === "approved" ? (
                 <a className="text-sm font-medium text-emerald-700 hover:underline" href={`/api/v1/research/exports/${e.id}/download`}>
-                  Download
+                  {tr("Download")}
                 </a>
               ) : null}
             </Td>
@@ -305,14 +306,14 @@ export default function ProjectPage() {
   const detail = useQuery({ queryKey: ["research-project", id], queryFn: () => api<ProjectDetail>(`/research/projects/${id}`) });
   if (detail.error) return <Alert>{(detail.error as ApiError).message}</Alert>;
   const d = detail.data;
-  if (!d) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (!d) return <p className="text-sm text-slate-500">{tr("Loading…")}</p>;
   const canWrite = can(me, "dataset:export:request");
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/research" className="text-sm text-slate-500 hover:underline">
-          ← Research
+          {tr("← Research")}
         </Link>
         <h1 className="text-xl font-semibold text-slate-900">{d.project.title}</h1>
         {d.project.is_synthetic ? <SyntheticBadge /> : null}
@@ -324,11 +325,11 @@ export default function ProjectPage() {
 
       <Card>
         <CardHeader
-          title="Analyses"
-          description="Run on the newest approved gold version and pinned to it. Suppressed cells are excluded. Re-run to verify the same result hash."
+          title={tr("Analyses")}
+          description={tr("Run on the newest approved gold version and pinned to it. Suppressed cells are excluded. Re-run to verify the same result hash.")}
         />
         {canWrite ? <AddAnalysis detail={d} /> : null}
-        {d.analyses.length === 0 ? <p className="px-5 py-6 text-sm text-slate-500">No analyses yet.</p> : null}
+        {d.analyses.length === 0 ? <p className="px-5 py-6 text-sm text-slate-500">{tr("No analyses yet.")}</p> : null}
         {d.analyses.map((a) => (
           <AnalysisCard key={a.id} analysis={a} projectId={d.project.id} />
         ))}
@@ -337,8 +338,8 @@ export default function ProjectPage() {
       {canWrite ? (
         <Card>
           <CardHeader
-            title="Data exports"
-            description="Non-suppressed gold cells only. Another person with export-approval rights must approve; downloads expire after 7 days and are audited."
+            title={tr("Data exports")}
+            description={tr("Non-suppressed gold cells only. Another person with export-approval rights must approve; downloads expire after 7 days and are audited.")}
           />
           <Exports detail={d} />
         </Card>

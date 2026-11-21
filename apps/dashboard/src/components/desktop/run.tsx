@@ -14,6 +14,7 @@ import {
   type DesktopStatus,
   type RunStep,
 } from "@/lib/desktop";
+import { tr } from "@/lib/i18n";
 
 /** A running job without a heartbeat for this long is probably orphaned (worker gone). */
 const HEARTBEAT_STALE_MS = 3 * 60_000;
@@ -32,25 +33,25 @@ function since(start: string | null, end: string | null, now: number): string {
 }
 
 const STEP_LABEL: Record<string, string> = {
-  labels: "Labels (subjects, levels)",
-  assessment_attempts: "Assessment attempts",
-  question_responses: "Question responses",
-  "assessment_attempts:changes": "Assessment attempts (changes)",
-  "question_responses:changes": "Question responses (changes)",
-  invalidations: "Invalidated records",
-  deletions: "Deleted learners",
+  labels: tr("Labels (subjects, levels)"),
+  assessment_attempts: tr("Assessment attempts"),
+  question_responses: tr("Question responses"),
+  "assessment_attempts:changes": tr("Assessment attempts (changes)"),
+  "question_responses:changes": tr("Question responses (changes)"),
+  invalidations: tr("Invalidated records"),
+  deletions: tr("Deleted learners"),
 };
 
 function StepIcon({ state }: { state: RunStep["state"] }) {
   switch (state) {
     case "running":
-      return <Loader2 aria-label="running" className="size-4 animate-spin text-sky-400" />;
+      return <Loader2 aria-label={tr("running")} className="size-4 animate-spin text-sky-400" />;
     case "done":
-      return <CheckCircle2 aria-label="done" className="size-4 text-emerald-400" />;
+      return <CheckCircle2 aria-label={tr("done")} className="size-4 text-emerald-400" />;
     case "failed":
-      return <XCircle aria-label="failed" className="size-4 text-rose-400" />;
+      return <XCircle aria-label={tr("failed")} className="size-4 text-rose-400" />;
     default:
-      return <CircleSlash aria-label="stopped" className="size-4 text-zinc-500" />;
+      return <CircleSlash aria-label={tr("stopped")} className="size-4 text-zinc-500" />;
   }
 }
 
@@ -75,21 +76,21 @@ export function RunProgress({
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
         <Pill tone={runTone(run.status)}>{run.status}</Pill>
         <span className="text-zinc-400">
-          Trigger <span className="text-zinc-200">{run.trigger}</span>
+          {tr("Trigger")} <span className="text-zinc-200">{run.trigger}</span>
         </span>
         <span className="text-zinc-400">
-          Started <span className="text-zinc-200">{localTime(run.started_at ?? run.created_at)}</span>
+          {tr("Started")} <span className="text-zinc-200">{localTime(run.started_at ?? run.created_at)}</span>
         </span>
         <span className="text-zinc-400">
-          {active ? "Running for" : "Took"}{" "}
+          {active ? tr("Running for") : "Took"}{" "}
           <span className="font-mono text-zinc-200">{since(run.started_at, run.finished_at, now)}</span>
         </span>
         <span className="text-zinc-400">
-          Imported <span className="font-mono text-zinc-200">{count(progress.records)}</span> records
+          {tr("Imported")} <span className="font-mono text-zinc-200">{count(progress.records)}</span> {tr("records")}
         </span>
         {run.status === "running" ? (
           <span className="text-zinc-400">
-            Heartbeat <span className="text-zinc-200">{relative(run.heartbeat_at, now)}</span>
+            {tr("Heartbeat")} <span className="text-zinc-200">{relative(run.heartbeat_at, now)}</span>
           </span>
         ) : null}
       </div>
@@ -121,7 +122,7 @@ export function RunProgress({
               </DTd>
               <DTd>
                 {STEP_LABEL[step.step] ?? step.step}
-                {step.state === "stopped" ? <span className="ml-2 text-xs text-zinc-500">stopped</span> : null}
+                {step.state === "stopped" ? <span className="ml-2 text-xs text-zinc-500">{tr("stopped")}</span> : null}
               </DTd>
               <DTd className="font-mono tabular-nums">{step.state === "running" ? "…" : count(step.received)}</DTd>
               <DTd className="font-mono tabular-nums">{count(step.records)}</DTd>
@@ -135,7 +136,7 @@ export function RunProgress({
         </DTable>
       ) : active ? (
         <p className="text-sm text-zinc-500">
-          {run.status === "queued" ? "Waiting for the worker to pick up the run…" : "Waiting for the first step…"}
+          {run.status === "queued" ? tr("Waiting for the worker to pick up the run…") : tr("Waiting for the first step…")}
         </p>
       ) : null}
 

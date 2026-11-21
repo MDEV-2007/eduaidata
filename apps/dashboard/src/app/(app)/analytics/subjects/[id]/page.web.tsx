@@ -6,6 +6,7 @@ import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Columns, TrendLine } from "@/components/charts";
 import { Badge, EmptyRow, Table, Td } from "@/components/ui";
 import { type SubjectDetail, monthLabel, num, pct, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+import { tr } from "@/lib/i18n";
 
 const STRENGTH_TONE = { strong: "success", weak: "danger", typical: "neutral" } as const;
 
@@ -19,7 +20,7 @@ export default function SubjectDetailPage() {
     <div className="space-y-5">
       <div className="flex items-center gap-3">
         <Link href={`/analytics/subjects?${query}`} className="text-sm text-slate-500 hover:underline">
-          ← Subjects
+          {tr("← Subjects")}
         </Link>
         <h1 className="text-xl font-semibold text-slate-900">{d?.subject ?? "Subject"}</h1>
       </div>
@@ -27,7 +28,7 @@ export default function SubjectDetailPage() {
       {d ? (
         <>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Panel title="Average score by month" description="Comparison by assessment period.">
+            <Panel title={tr("Average score by month")} description={tr("Comparison by assessment period.")}>
               {d.by_period.length >= 2 ? (
                 <TrendLine
                   ariaLabel={`${d.subject} average score by month`}
@@ -36,10 +37,10 @@ export default function SubjectDetailPage() {
                   points={d.by_period.map((p) => ({ label: monthLabel(p.period), value: p.average_score }))}
                 />
               ) : (
-                <p className="text-sm text-slate-500">Fewer than two months with data.</p>
+                <p className="text-sm text-slate-500">{tr("Fewer than two months with data.")}</p>
               )}
             </Panel>
-            <Panel title="Topic correct rate" description="Share of correct answers per topic.">
+            <Panel title={tr("Topic correct rate")} description={tr("Share of correct answers per topic.")}>
               <Columns
                 horizontal
                 ariaLabel={`${d.subject} correct rate by topic`}
@@ -50,7 +51,7 @@ export default function SubjectDetailPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <Panel title="By grade">
+            <Panel title={tr("By grade")}>
               <Table head={["Grade", "Attempts", "Average", "Completion"]}>
                 {d.by_grade.map((g) => (
                   <tr key={g.grade_level}>
@@ -62,7 +63,7 @@ export default function SubjectDetailPage() {
                 ))}
               </Table>
             </Panel>
-            <Panel title="By assessment type">
+            <Panel title={tr("By assessment type")}>
               <Table head={["Type", "Attempts", "Average", "Completion"]}>
                 {d.by_assessment_type.map((t) => (
                   <tr key={t.assessment_type}>
@@ -76,9 +77,9 @@ export default function SubjectDetailPage() {
             </Panel>
           </div>
 
-          <Panel title="Topics">
+          <Panel title={tr("Topics")}>
             <Table head={["Topic", "Responses", "Correct", "Completion", "Strength"]}>
-              {d.topics.length === 0 ? <EmptyRow colSpan={5}>No topic data.</EmptyRow> : null}
+              {d.topics.length === 0 ? <EmptyRow colSpan={5}>{tr("No topic data.")}</EmptyRow> : null}
               {d.topics.map((t) => (
                 <tr key={t.topic_id ?? "none"}>
                   <Td>{t.topic}</Td>
@@ -93,7 +94,7 @@ export default function SubjectDetailPage() {
             </Table>
           </Panel>
 
-          <Panel title="Hardest questions" description="Lowest correct rate in this subject.">
+          <Panel title={tr("Hardest questions")} description={tr("Lowest correct rate in this subject.")}>
             <Table head={["Question", "Topic", "Responses", "Correct", "Discrimination", "Flags"]}>
               {d.hardest_questions.map((q) => (
                 <tr key={q.question_id}>

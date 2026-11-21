@@ -8,6 +8,7 @@ import { Alert, Button, Card, CardHeader, EmptyRow, SyntheticBadge, Table, Td } 
 import { ApiError, api } from "@/lib/api";
 import { formatDate } from "@/lib/session";
 import type { ImportJob } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 interface Rejection {
   count: number;
@@ -36,7 +37,7 @@ export default function ImportReportPage() {
 
   if (job.error) return <Alert>{(job.error as ApiError).message}</Alert>;
   const j = job.data;
-  if (!j) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (!j) return <p className="text-sm text-slate-500">{tr("Loading…")}</p>;
   const rejections = (j.report.rejections ?? {}) as Record<string, Rejection>;
   const goldReport = (j.report.gold ?? {}) as Record<string, GoldEntry>;
 
@@ -44,9 +45,9 @@ export default function ImportReportPage() {
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex items-center gap-3">
         <Link href="/imports" className="text-sm text-slate-500 hover:underline">
-          ← Ingestion
+          {tr("← Ingestion")}
         </Link>
-        <h1 className="text-xl font-semibold text-slate-900">Import report</h1>
+        <h1 className="text-xl font-semibold text-slate-900">{tr("Import report")}</h1>
         <JobStatusBadge status={j.status} />
         {j.is_synthetic ? <SyntheticBadge /> : null}
       </div>
@@ -57,9 +58,9 @@ export default function ImportReportPage() {
           description={`Job ${j.id}`}
           action={
             j.status === "pending" ? (
-              <Button variant="secondary" onClick={() => action.mutate("cancel")}>Cancel</Button>
+              <Button variant="secondary" onClick={() => action.mutate("cancel")}>{tr("Cancel")}</Button>
             ) : j.status === "failed" && j.error_code === "internal_error" ? (
-              <Button variant="secondary" onClick={() => action.mutate("retry")}>Retry</Button>
+              <Button variant="secondary" onClick={() => action.mutate("retry")}>{tr("Retry")}</Button>
             ) : null
           }
         />
@@ -95,9 +96,9 @@ export default function ImportReportPage() {
       </Card>
 
       <Card>
-        <CardHeader title="Rejected rows" description="Rule and row numbers only; source values are never shown." />
+        <CardHeader title={tr("Rejected rows")} description={tr("Rule and row numbers only; source values are never shown.")} />
         <Table head={["Rule", "Rows", "Sample row numbers"]}>
-          {Object.keys(rejections).length === 0 ? <EmptyRow colSpan={3}>No rejected rows.</EmptyRow> : null}
+          {Object.keys(rejections).length === 0 ? <EmptyRow colSpan={3}>{tr("No rejected rows.")}</EmptyRow> : null}
           {Object.entries(rejections).map(([rule, r]) => (
             <tr key={rule}>
               <Td className="font-mono text-xs">{rule}</Td>
@@ -111,7 +112,7 @@ export default function ImportReportPage() {
       {Object.keys(goldReport).length > 0 ? (
         <Card>
           <CardHeader
-            title="Gold datasets rebuilt"
+            title={tr("Gold datasets rebuilt")}
             description={`Cells describing fewer than ${String(j.report.k_threshold ?? "k")} learners are suppressed.`}
           />
           <Table head={["Dataset", "Version", "Cells", "Suppressed"]}>

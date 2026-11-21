@@ -8,6 +8,7 @@ import { Button, cn } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { IS_DESKTOP } from "@/lib/routes";
 import { can, formatRole, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 interface NavItem {
   href: string;
@@ -20,51 +21,51 @@ const NAV: { section: string | null; items: NavItem[] }[] = [
     section: null,
     items: [
       // Desktop build: back to the dark workstation from the platform console.
-      ...(IS_DESKTOP ? [{ href: "/desktop/", label: "← Workstation" }] : []),
-      { href: "/", label: "Overview" },
+      ...(IS_DESKTOP ? [{ href: "/desktop/", label: tr("← Workstation") }] : []),
+      { href: "/", label: tr("Overview") },
     ],
   },
   {
     section: "Analytics",
     items: [
-      { href: "/analytics", label: "Education Overview", permission: "gold:read" },
-      { href: "/analytics/subjects", label: "Subjects", permission: "gold:read" },
-      { href: "/analytics/topics", label: "Topics", permission: "gold:read" },
-      { href: "/analytics/assessments", label: "Assessments", permission: "gold:read" },
-      { href: "/analytics/questions", label: "Questions", permission: "gold:read" },
-      { href: "/analytics/assistant", label: "Analytics Assistant", permission: "gold:read" },
+      { href: "/analytics", label: tr("Education Overview"), permission: "gold:read" },
+      { href: "/analytics/subjects", label: tr("Subjects"), permission: "gold:read" },
+      { href: "/analytics/topics", label: tr("Topics"), permission: "gold:read" },
+      { href: "/analytics/assessments", label: tr("Assessments"), permission: "gold:read" },
+      { href: "/analytics/questions", label: tr("Questions"), permission: "gold:read" },
+      { href: "/analytics/assistant", label: tr("Analytics Assistant"), permission: "gold:read" },
     ],
   },
   {
     section: "AI & ML",
-    items: [{ href: "/ml", label: "Models", permission: "gold:read" }],
+    items: [{ href: "/ml", label: tr("Models"), permission: "gold:read" }],
   },
   {
     section: "Research",
     items: [
-      { href: "/research", label: "Workspace", permission: "gold:read" },
-      { href: "/research/exports", label: "Export requests", permission: "gold:read" },
+      { href: "/research", label: tr("Workspace"), permission: "gold:read" },
+      { href: "/research/exports", label: tr("Export requests"), permission: "gold:read" },
     ],
   },
   {
-    section: "Data Platform",
+    section: tr("Data Platform"),
     items: [
-      { href: "/sources", label: "Sources", permission: "source:manage" },
-      { href: "/imports", label: "Ingestion", permission: "ingestion:run" },
-      { href: "/datasets", label: "Datasets", permission: "gold:read" },
+      { href: "/sources", label: tr("Sources"), permission: "source:manage" },
+      { href: "/imports", label: tr("Ingestion"), permission: "ingestion:run" },
+      { href: "/datasets", label: tr("Datasets"), permission: "gold:read" },
     ],
   },
   {
     section: "API",
-    items: [{ href: "/api-keys", label: "API management", permission: "apikey:manage" }],
+    items: [{ href: "/api-keys", label: tr("API management"), permission: "apikey:manage" }],
   },
   {
     section: "Administration",
     items: [
-      { href: "/organizations", label: "Organizations", permission: "org:read" },
-      { href: "/users", label: "Users & Roles", permission: "user:manage" },
-      { href: "/audit", label: "Audit Logs", permission: "audit:read" },
-      { href: "/operations/storage", label: "Backups & Storage", permission: "audit:read" },
+      { href: "/organizations", label: tr("Organizations"), permission: "org:read" },
+      { href: "/users", label: tr("Users & Roles"), permission: "user:manage" },
+      { href: "/audit", label: tr("Audit Logs"), permission: "audit:read" },
+      { href: "/operations/storage", label: tr("Backups & Storage"), permission: "audit:read" },
     ],
   },
 ];
@@ -90,10 +91,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   if (isPending || unauthenticated) {
-    return <div className="p-8 text-sm text-slate-500">Loading…</div>;
+    return <div className="p-8 text-sm text-slate-500">{tr("Loading…")}</div>;
   }
   if (!me) {
-    return <div className="p-8 text-sm text-red-600">Unable to load your session. Try again later.</div>;
+    return <div className="p-8 text-sm text-red-600">{tr("Unable to load your session. Try again later.")}</div>;
   }
 
   const roles = [...new Set(me.user.role_assignments.map((g) => formatRole(g.role)))];
@@ -105,7 +106,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <p className="text-sm font-semibold text-white">EduIntelligence</p>
           <p className="text-[11px] text-slate-500">Data &amp; AI Platform</p>
         </div>
-        <nav className="flex-1 space-y-5 px-3" aria-label="Main">
+        <nav className="flex-1 space-y-5 px-3" aria-label={tr("Main")}>
           {NAV.map((group) => {
             const items = group.items.filter((i) => !i.permission || can(me, i.permission));
             if (items.length === 0) return null;
@@ -146,10 +147,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex h-14 items-center justify-end gap-4 border-b border-slate-200 bg-white px-6">
           <div className="text-right">
             <p className="text-sm font-medium text-slate-900">{me.user.display_name}</p>
-            <p className="text-xs text-slate-500">{roles.join(", ") || "No roles"}</p>
+            <p className="text-xs text-slate-500">{roles.join(", ") || tr("No roles")}</p>
           </div>
           <Button variant="secondary" onClick={logout}>
-            Sign out
+            {tr("Sign out")}
           </Button>
         </header>
         <main className="flex-1 p-6">{children}</main>

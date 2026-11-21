@@ -5,6 +5,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cn } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { isConnectivityError } from "@/lib/connection";
+import { tr } from "@/lib/i18n";
 
 export type Tone = "ok" | "warn" | "bad" | "idle" | "info";
 
@@ -206,17 +207,16 @@ export function Notice({ tone = "info", children }: { tone?: Tone; children: Rea
 
 /** Loading / error states for a query, shown in place of its content. */
 export function QueryState({ isPending, error }: { isPending: boolean; error: unknown }) {
-  if (isPending) return <p className="text-sm text-zinc-500">Loading…</p>;
+  if (isPending) return <p className="text-sm text-zinc-500">{tr("Loading…")}</p>;
   if (error && isConnectivityError(error)) {
-    return <Notice tone="idle">Waiting for the local API to come back…</Notice>;
+    return <Notice tone="idle">{tr("Waiting for the local API to come back…")}</Notice>;
   }
   if (error) {
     const message =
       error instanceof ApiError
         ? error.status === 403
-          ? "Your role cannot view this."
-          : error.message
-        : "The local API did not answer.";
+          ? tr("Your role cannot view this.")
+          : error.message: tr("The local API did not answer.");
     return <Notice tone="bad">{message}</Notice>;
   }
   return null;

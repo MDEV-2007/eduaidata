@@ -28,6 +28,7 @@ import {
   useStack,
   type JobEvent,
 } from "@/lib/desktop";
+import { tr } from "@/lib/i18n";
 
 function Meter({ value }: { value: number | null }) {
   const pct = value === null ? 0 : Math.round(value * 100);
@@ -62,12 +63,12 @@ export default function SystemPage() {
 
   return (
     <>
-      <PageHeader title="System Monitor" subtitle="This computer, the Docker stack and the background worker." />
+      <PageHeader title={tr("System Monitor")} subtitle={tr("This computer, the Docker stack and the background worker.")} />
       {!bridge() ? (
-        <Notice tone="idle">Machine and container metrics are available only in the desktop app.</Notice>
+        <Notice tone="idle">{tr("Machine and container metrics are available only in the desktop app.")}</Notice>
       ) : null}
       <div className="mt-4 grid grid-cols-12 gap-4">
-        <Panel title="Machine" icon={<Cpu className="size-3.5" />} className="col-span-12">
+        <Panel title={tr("Machine")} icon={<Cpu className="size-3.5" />} className="col-span-12">
           {h ? (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
               <div>
@@ -75,12 +76,12 @@ export default function SystemPage() {
                 <Meter value={h.cpuUsage} />
               </div>
               <div>
-                <Stat label="Memory" value={`${bytes(h.memoryTotalBytes - h.memoryFreeBytes)} used`} hint={`of ${bytes(h.memoryTotalBytes)}`} />
+                <Stat label={tr("Memory")} value={`${bytes(h.memoryTotalBytes - h.memoryFreeBytes)} used`} hint={`of ${bytes(h.memoryTotalBytes)}`} />
                 <Meter value={memUsed} />
               </div>
               <div>
                 <Stat
-                  label="Disk (app data drive)"
+                  label={tr("Disk (app data drive)")}
                   value={h.disk ? `${bytes(h.disk.freeBytes)} free` : "—"}
                   hint={h.disk ? `of ${bytes(h.disk.totalBytes)}` : undefined}
                 />
@@ -92,10 +93,10 @@ export default function SystemPage() {
           )}
         </Panel>
 
-        <Panel title="Containers" icon={<Boxes className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Containers")} icon={<Boxes className="size-3.5" />} className="col-span-12 lg:col-span-6">
           {stack.data ? (
             stack.data.available ? (
-              <DTable head={["Service", "State"]} empty={stack.data.services.length === 0 ? "No containers created." : undefined}>
+              <DTable head={["Service", "State"]} empty={stack.data.services.length === 0 ? tr("No containers created.") : undefined}>
                 {stack.data.services.map((s) => (
                   <tr key={s.service}>
                     <DTd className="font-mono text-xs">{s.service}</DTd>
@@ -110,7 +111,7 @@ export default function SystemPage() {
             ) : (
               <Notice tone="bad">
                 {stack.data.error === "stack_not_configured"
-                  ? "The stack folder is not configured."
+                  ? tr("The stack folder is not configured.")
                   : `Docker is not available: ${stack.data.error}`}
               </Notice>
             )
@@ -119,18 +120,18 @@ export default function SystemPage() {
           )}
         </Panel>
 
-        <Panel title="Worker and jobs" icon={<ListChecks className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Worker and jobs")} icon={<ListChecks className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <QueryState isPending={status.isPending} error={status.error} />
           {status.data ? (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-4">
                 <Stat
-                  label="Worker"
+                  label={tr("Worker")}
                   value={status.data.worker.state}
                   tone={status.data.worker.state === "running" ? "ok" : status.data.worker.state === "unknown" ? "idle" : "bad"}
                 />
-                <Stat label="Heartbeat" value={relative(status.data.worker.last_seen_at)} />
-                <Stat label="Active jobs" value={status.data.jobs.active.length} />
+                <Stat label={tr("Heartbeat")} value={relative(status.data.worker.last_seen_at)} />
+                <Stat label={tr("Active jobs")} value={status.data.jobs.active.length} />
               </div>
               {status.data.jobs.active.length > 0 ? (
                 <DTable head={["Job", "Status", "Started", "Heartbeat"]}>
@@ -146,7 +147,7 @@ export default function SystemPage() {
                   ))}
                 </DTable>
               ) : (
-                <p className="text-sm text-zinc-500">No job is running.</p>
+                <p className="text-sm text-zinc-500">{tr("No job is running.")}</p>
               )}
               <div className="grid grid-cols-3 gap-2 text-sm">
                 {(["postgres", "clickhouse", "redis"] as const).map((k) => (
@@ -160,18 +161,18 @@ export default function SystemPage() {
         </Panel>
 
         <Panel
-          title="Recent errors"
+          title={tr("Recent errors")}
           icon={<AlertTriangle className="size-3.5" />}
           className="col-span-12"
           action={
             <Link href="/desktop/logs/" className="text-xs text-emerald-400 hover:underline">
-              All logs
+              {tr("All logs")}
             </Link>
           }
         >
           <QueryState isPending={errors.isPending} error={errors.error} />
           {errors.data ? (
-            <DTable head={["Time", "Component", "Event", "Details"]} empty={errors.data.length === 0 ? "No errors recorded." : undefined}>
+            <DTable head={["Time", "Component", "Event", "Details"]} empty={errors.data.length === 0 ? tr("No errors recorded.") : undefined}>
               {errors.data.map((e) => (
                 <tr key={e.id}>
                   <DTd className="whitespace-nowrap">{localTime(e.ts)}</DTd>

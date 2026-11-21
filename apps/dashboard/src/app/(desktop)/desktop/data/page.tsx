@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { POLL_MS, bytes, count, localTime } from "@/lib/desktop";
 import { detailHref } from "@/lib/routes";
 import type { DataSource, DatasetSummary, ImportJob } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 interface StorageReport {
   databases: {
@@ -63,9 +64,9 @@ export default function DataCenterPage() {
 
   return (
     <>
-      <PageHeader title="Data Center" subtitle="Read-only inventory of the local warehouse and operational database." />
+      <PageHeader title={tr("Data Center")} subtitle={tr("Read-only inventory of the local warehouse and operational database.")} />
       <div className="grid grid-cols-12 gap-4">
-        <Panel title="Storage" icon={<Database className="size-3.5" />} className="col-span-12 lg:col-span-5">
+        <Panel title={tr("Storage")} icon={<Database className="size-3.5" />} className="col-span-12 lg:col-span-5">
           <QueryState isPending={storage.isPending} error={storage.error} />
           {db ? (
             <div className="space-y-4">
@@ -81,7 +82,7 @@ export default function DataCenterPage() {
                   hint={<StatusText tone={db.clickhouse.healthy ? "ok" : "bad"}>{db.clickhouse.healthy ? "healthy" : "unreachable"}</StatusText>}
                 />
               </div>
-              <DTable head={["Warehouse layer", "Rows", "Size"]} empty={ch.length === 0 ? "No warehouse data yet." : undefined}>
+              <DTable head={["Warehouse layer", "Rows", "Size"]} empty={ch.length === 0 ? tr("No warehouse data yet.") : undefined}>
                 {ch.map(([name, v]) => (
                   <tr key={name}>
                     <DTd className="font-mono text-xs">{name}</DTd>
@@ -94,19 +95,19 @@ export default function DataCenterPage() {
           ) : null}
         </Panel>
 
-        <Panel title="Sources & data quality" icon={<Gauge className="size-3.5" />} className="col-span-12 lg:col-span-7">
+        <Panel title={tr("Sources & data quality")} icon={<Gauge className="size-3.5" />} className="col-span-12 lg:col-span-7">
           <QueryState isPending={sources.isPending} error={sources.error} />
           {sources.data ? (
             <DTable
-              head={["Source", "Type", "Quality", "Last successful sync", "Last failure"]}
-              empty={sources.data.length === 0 ? "No data source registered." : undefined}
+              head={["Source", "Type", "Quality", tr("Last successful sync"), "Last failure"]}
+              empty={sources.data.length === 0 ? tr("No data source registered.") : undefined}
             >
               {sources.data.map((s) => (
                 <tr key={s.id}>
                   <DTd>
-                    {s.name} {s.is_active ? null : <Pill tone="warn">inactive</Pill>}
+                    {s.name} {s.is_active ? null : <Pill tone="warn">{tr("inactive")}</Pill>}
                   </DTd>
-                  <DTd>{s.is_synthetic ? <Pill tone="info">synthetic</Pill> : <Pill>{s.source_type}</Pill>}</DTd>
+                  <DTd>{s.is_synthetic ? <Pill tone="info">{tr("synthetic")}</Pill> : <Pill>{s.source_type}</Pill>}</DTd>
                   <DTd>
                     <StatusText tone={QUALITY_TONE[s.data_quality_status]}>{s.data_quality_status}</StatusText>
                   </DTd>
@@ -118,17 +119,17 @@ export default function DataCenterPage() {
           ) : null}
         </Panel>
 
-        <Panel title="Dataset inventory" icon={<Layers className="size-3.5" />} className="col-span-12">
+        <Panel title={tr("Dataset inventory")} icon={<Layers className="size-3.5" />} className="col-span-12">
           <QueryState isPending={datasets.isPending} error={datasets.error} />
           {datasets.data ? (
             <DTable
               head={["Dataset", "Layer", "Schema", "Current version", "Rows", "Quality score", "Privacy review", "Created"]}
-              empty={datasets.data.length === 0 ? "No dataset versions prepared yet." : undefined}
+              empty={datasets.data.length === 0 ? tr("No dataset versions prepared yet.") : undefined}
             >
               {datasets.data.map((d) => (
                 <tr key={d.id}>
                   <DTd>
-                    {d.name} {d.is_synthetic ? <Pill tone="info">synthetic</Pill> : null}
+                    {d.name} {d.is_synthetic ? <Pill tone="info">{tr("synthetic")}</Pill> : null}
                   </DTd>
                   <DTd>
                     <Pill tone={d.layer === "gold" ? "ok" : "idle"}>{d.layer}</Pill>
@@ -154,12 +155,12 @@ export default function DataCenterPage() {
         </Panel>
 
         <Panel
-          title="Recent imports"
+          title={tr("Recent imports")}
           icon={<Upload className="size-3.5" />}
           className="col-span-12"
           action={
             <Link href="/imports/" className="text-xs text-emerald-400 hover:underline">
-              Ingestion console
+              {tr("Ingestion console")}
             </Link>
           }
         >
@@ -167,7 +168,7 @@ export default function DataCenterPage() {
           {imports.data ? (
             <DTable
               head={["Dataset", "Status", "Accepted", "Rejected", "Reject rate", "Finished"]}
-              empty={imports.data.length === 0 ? "No import has run yet." : undefined}
+              empty={imports.data.length === 0 ? tr("No import has run yet.") : undefined}
             >
               {imports.data.map((j) => {
                 const rate = rejectRate(j);
@@ -177,7 +178,7 @@ export default function DataCenterPage() {
                       <Link href={detailHref("/imports", j.id)} className="font-mono text-xs text-emerald-400 hover:underline">
                         {j.dataset}
                       </Link>{" "}
-                      {j.is_synthetic ? <Pill tone="info">synthetic</Pill> : null}
+                      {j.is_synthetic ? <Pill tone="info">{tr("synthetic")}</Pill> : null}
                     </DTd>
                     <DTd>
                       <Pill tone={j.status === "completed" ? "ok" : j.status === "failed" ? "bad" : j.status === "partially_completed" ? "warn" : "idle"}>

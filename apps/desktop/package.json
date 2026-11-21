@@ -1,7 +1,7 @@
 {
   "name": "eduintel-desktop",
   "productName": "EduIntelligence",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "EduIntelligence desktop shell (Electron)",
   "main": "dist/src/main.js",

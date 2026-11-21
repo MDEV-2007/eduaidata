@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, SyntheticBadge, Table
 import { ApiError, api } from "@/lib/api";
 import { can, formatDate, useMe } from "@/lib/session";
 import type { DatasetSummary, DatasetVersion, Organization, VersionReview } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 const KEY = ["datasets"] as const;
 const PRIVACY_TONE = {
@@ -37,11 +38,11 @@ export default function DatasetsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-900">Datasets</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Datasets")}</h1>
       <Card>
         <CardHeader
-          title="Catalog"
-          description="Silver is restricted row-level data; approving a silver version only allows ML training on it. Gold is aggregated and suppressed, and is published only after review."
+          title={tr("Catalog")}
+          description={tr("Silver is restricted row-level data; approving a silver version only allows ML training on it. Gold is aggregated and suppressed, and is published only after review.")}
         />
         {datasets.error ? (
           <div className="p-5">
@@ -49,8 +50,8 @@ export default function DatasetsPage() {
           </div>
         ) : (
           <Table head={["Dataset", "Organization", "Layer", "Version", "Rows", "Quality", "Privacy", "Created", ""]}>
-            {datasets.isPending ? <EmptyRow colSpan={9}>Loading…</EmptyRow> : null}
-            {datasets.data?.length === 0 ? <EmptyRow colSpan={9}>No datasets yet. Import data to create them.</EmptyRow> : null}
+            {datasets.isPending ? <EmptyRow colSpan={9}>{tr("Loading…")}</EmptyRow> : null}
+            {datasets.data?.length === 0 ? <EmptyRow colSpan={9}>{tr("No datasets yet. Import data to create them.")}</EmptyRow> : null}
             {datasets.data?.map((d) => {
               const v = d.current_version;
               return (
@@ -75,16 +76,16 @@ export default function DatasetsPage() {
                     ) : null}
                     {canPromote && d.layer === "silver" && v?.privacy_status === "restricted" ? (
                       <Button variant="secondary" onClick={() => review.mutate({ id: v.id, approve: true })} disabled={review.isPending}>
-                        Approve for ML
+                        {tr("Approve for ML")}
                       </Button>
                     ) : null}
                     {canPromote && v?.privacy_status === "pending_review" ? (
                       <span className="inline-flex gap-2">
                         <Button variant="secondary" onClick={() => review.mutate({ id: v.id, approve: true })} disabled={review.isPending}>
-                          Approve
+                          {tr("Approve")}
                         </Button>
                         <Button variant="ghost" onClick={() => review.mutate({ id: v.id, approve: false })} disabled={review.isPending}>
-                          Reject
+                          {tr("Reject")}
                         </Button>
                       </span>
                     ) : null}
@@ -144,7 +145,7 @@ function ReviewPanel({ r }: { r: VersionReview }) {
       </p>
       <p>
         {r.review.two_person_required ? "Real data: a second person must review. " : "Synthetic: single review. "}
-        {r.review.reason ?? (r.review.you_can_review ? "You may review this version." : "You cannot review this version.")}
+        {r.review.reason ?? (r.review.you_can_review ? tr("You may review this version.") : tr("You cannot review this version."))}
       </p>
     </div>
   );

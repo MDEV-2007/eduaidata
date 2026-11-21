@@ -7,6 +7,7 @@ import { useState } from "react";
 import { DButton, DTable, DTd, PageHeader, Panel, Pill, QueryState, type Tone } from "@/components/desktop/kit";
 import { api } from "@/lib/api";
 import { POLL_MS, type JobEvent } from "@/lib/desktop";
+import { tr } from "@/lib/i18n";
 
 const LEVEL_TONE: Record<JobEvent["level"], Tone> = {
   debug: "idle",
@@ -58,28 +59,28 @@ export default function LogsPage() {
   return (
     <>
       <PageHeader
-        title="Logs"
-        subtitle="Structured worker and job events. Details are redacted before they are stored; retention follows Settings."
+        title={tr("Logs")}
+        subtitle={tr("Structured worker and job events. Details are redacted before they are stored; retention follows Settings.")}
       />
-      <Panel title="Events" icon={<FileText className="size-3.5" />}>
+      <Panel title={tr("Events")} icon={<FileText className="size-3.5" />}>
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <select className={field} value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Severity">
-            <option value="">All severities</option>
-            <option value="error">Error</option>
-            <option value="warning">Warning</option>
-            <option value="info">Info</option>
-            <option value="debug">Debug</option>
+          <select className={field} value={level} onChange={(e) => setLevel(e.target.value)} aria-label={tr("Severity")}>
+            <option value="">{tr("All severities")}</option>
+            <option value="error">{tr("Error")}</option>
+            <option value="warning">{tr("Warning")}</option>
+            <option value="info">{tr("Info")}</option>
+            <option value="debug">{tr("Debug")}</option>
           </select>
           <input
             className={field}
-            placeholder="Component (e.g. worker)"
+            placeholder={tr("Component (e.g. worker)")}
             value={component}
             maxLength={40}
             onChange={(e) => setComponent(e.target.value.trim())}
           />
           <input
             className={`${field} w-72 font-mono text-xs`}
-            placeholder="Job ID"
+            placeholder={tr("Job ID")}
             value={runId}
             onChange={(e) => setRunId(e.target.value.trim())}
           />
@@ -87,7 +88,7 @@ export default function LogsPage() {
             <Search className="pointer-events-none absolute left-2 top-2 size-4 text-zinc-600" />
             <input
               className={`${field} pl-8`}
-              placeholder="Search event name"
+              placeholder={tr("Search event name")}
               value={q}
               maxLength={80}
               onChange={(e) => setQ(e.target.value)}
@@ -98,7 +99,7 @@ export default function LogsPage() {
         {events.data ? (
           <DTable
             head={["Time", "Severity", "Component", "Event", "Job"]}
-            empty={rows.length === 0 ? "No events match these filters." : undefined}
+            empty={rows.length === 0 ? tr("No events match these filters.") : undefined}
           >
             {rows.map((e) => (
               <tr
@@ -142,7 +143,7 @@ export default function LogsPage() {
         {events.hasNextPage ? (
           <div className="mt-4 flex justify-center">
             <DButton disabled={events.isFetchingNextPage} onClick={() => void events.fetchNextPage()}>
-              Load older events
+              {tr("Load older events")}
             </DButton>
           </div>
         ) : null}

@@ -4,6 +4,7 @@ import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Columns } from "@/components/charts";
 import { Badge, EmptyRow, Table, Td } from "@/components/ui";
 import { type TopicRow, pct, num, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+import { tr } from "@/lib/i18n";
 
 const STRENGTH_TONE = { strong: "success", weak: "danger", typical: "neutral" } as const;
 
@@ -14,25 +15,25 @@ export default function TopicsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">Topics</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Topics")}</h1>
       <DataStatus envelope={topics.data} exportView="topics" />
       {topics.data?.data ? (
         <>
           <Panel
-            title="Correct rate by topic"
-            description="Weakest first. Strong / weak = at least 5 points above / below the mean topic rate."
+            title={tr("Correct rate by topic")}
+            description={tr("Weakest first. Strong / weak = at least 5 points above / below the mean topic rate.")}
           >
             <Columns
               horizontal
               height={rows.length > 8 ? "h-[28rem]" : "h-64"}
-              ariaLabel="Correct rate by topic"
+              ariaLabel={tr("Correct rate by topic")}
               format={(v) => `${(v * 100).toFixed(0)}%`}
               points={rows.map((t) => ({ label: `${t.topic} · ${t.subject}`, value: t.correct_rate }))}
             />
           </Panel>
-          <Panel title="Topic table" description="Common mistakes = questions with the highest incorrect rate in the topic.">
+          <Panel title={tr("Topic table")} description={tr("Common mistakes = questions with the highest incorrect rate in the topic.")}>
             <Table head={["Topic", "Subject", "Responses", "Correct", "Completion", "Strength", "Common mistakes"]}>
-              {rows.length === 0 ? <EmptyRow colSpan={7}>No topic has enough learners in this slice.</EmptyRow> : null}
+              {rows.length === 0 ? <EmptyRow colSpan={7}>{tr("No topic has enough learners in this slice.")}</EmptyRow> : null}
               {rows.map((t) => (
                 <tr key={`${t.subject_id}-${t.topic_id}`}>
                   <Td className="font-medium text-slate-900">{t.topic}</Td>

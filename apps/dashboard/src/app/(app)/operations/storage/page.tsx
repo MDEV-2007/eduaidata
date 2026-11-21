@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Badge, Table, Td } from "@/components/ui";
 import { api } from "@/lib/api";
+import { tr } from "@/lib/i18n";
 
 interface HistoryRow {
   id: string;
@@ -103,24 +104,24 @@ export default function StoragePage() {
         </p>
       </div>
       {query.error ? (
-        <p className="text-sm text-red-700">Could not load storage status (platform administrators only).</p>
+        <p className="text-sm text-red-700">{tr("Could not load storage status (platform administrators only).")}</p>
       ) : null}
       {data ? (
         <>
           {data.backup_status_stale ? (
             <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              {b ? `Backup status is stale (last update ${b.generated_at}). Is the backup service running?` : "No backup status yet: the backup service has not reported."}
+              {b ? `Backup status is stale (last update ${b.generated_at}). Is the backup service running?` : tr("No backup status yet: the backup service has not reported.")}
             </p>
           ) : null}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
             <Tile
               label="PostgreSQL"
               value={data.databases.postgres.healthy ? bytes(data.databases.postgres.bytes) : "unreachable"}
-              hint="primary database"
+              hint={tr("primary database")}
               tone={data.databases.postgres.healthy ? undefined : "danger"}
             />
             <Tile
-              label="ClickHouse warehouse"
+              label={tr("ClickHouse warehouse")}
               value={data.databases.clickhouse.healthy ? bytes(data.databases.clickhouse.bytes) : "unreachable"}
               hint={Object.entries(data.databases.clickhouse.by_database)
                 .map(([db, v]) => `${db.replace("ei_", "")} ${bytes(v.bytes)}`)
@@ -128,35 +129,35 @@ export default function StoragePage() {
               tone={data.databases.clickhouse.healthy ? undefined : "danger"}
             />
             <Tile
-              label="Backup disk free"
+              label={tr("Backup disk free")}
               value={disk ? bytes(disk.free_bytes) : "—"}
               hint={disk ? `of ${bytes(disk.total_bytes)} · ${disk.level}` : undefined}
               tone={disk?.level === "critical" ? "danger" : disk?.level === "warning" ? "warning" : undefined}
             />
-            <Tile label="Local backups" value={bytes(b?.storage.local_backups_bytes)} hint={`temporary ${bytes(b?.storage.temporary_bytes)}`} />
-            <Tile label="Latest local backup" value={b?.storage.latest_verified ?? "—"} hint={b?.last_run ? `${b.last_run.seconds}s · ratio ${b.last_run.ratio ?? "—"}` : undefined} />
+            <Tile label={tr("Local backups")} value={bytes(b?.storage.local_backups_bytes)} hint={`temporary ${bytes(b?.storage.temporary_bytes)}`} />
+            <Tile label={tr("Latest local backup")} value={b?.storage.latest_verified ?? "—"} hint={b?.last_run ? `${b.last_run.seconds}s · ratio ${b.last_run.ratio ?? "—"}` : undefined} />
             <Tile
-              label="Latest Telegram backup"
+              label={tr("Latest Telegram backup")}
               value={b?.telegram.enabled ? (b.telegram.latest ?? "none yet") : "not configured"}
               hint={b ? `${b.telegram.archived_count} archives · ${bytes(b.telegram.archived_bytes)}` : undefined}
             />
             <Tile
-              label="Latest external backup"
+              label={tr("Latest external backup")}
               value={!b?.external.configured ? "not configured" : b.external.connected ? (b.external.latest ?? "none yet") : "disk not connected"}
               hint={b?.external.configured ? `${b.external.copies} copies` : undefined}
               tone={b?.external.configured && !b.external.connected ? "warning" : undefined}
             />
             <Tile
-              label="Restore drill"
+              label={tr("Restore drill")}
               value={b?.storage.restore_tested ?? "never"}
-              hint="latest backup verified by a test restore"
+              hint={tr("latest backup verified by a test restore")}
               tone={b && !b.storage.restore_tested ? "warning" : undefined}
             />
-            <Tile label="Failed backups" value={String(b?.storage.failed.length ?? 0)} tone={b?.storage.failed.length ? "danger" : undefined} />
-            <Tile label="Pending uploads" value={String(b?.storage.pending_upload.length ?? 0)} tone={b?.storage.pending_upload.length ? "warning" : undefined} />
-            <Tile label="Incomplete archives" value={String(b?.telegram.incomplete.length ?? 0)} tone={b?.telegram.incomplete.length ? "warning" : undefined} />
+            <Tile label={tr("Failed backups")} value={String(b?.storage.failed.length ?? 0)} tone={b?.storage.failed.length ? "danger" : undefined} />
+            <Tile label={tr("Pending uploads")} value={String(b?.storage.pending_upload.length ?? 0)} tone={b?.storage.pending_upload.length ? "warning" : undefined} />
+            <Tile label={tr("Incomplete archives")} value={String(b?.telegram.incomplete.length ?? 0)} tone={b?.telegram.incomplete.length ? "warning" : undefined} />
             <Tile
-              label="Telegram retention"
+              label={tr("Telegram retention")}
               value={`${b?.telegram.retention.keep ?? 0} kept`}
               hint={`${b?.telegram.retention.beyond_target.length ?? 0} beyond target (not auto-deleted)`}
             />
@@ -164,12 +165,12 @@ export default function StoragePage() {
           {b ? (
             <div className="rounded-lg border border-slate-200 bg-white">
               <div className="flex items-center justify-between px-5 py-3">
-                <h2 className="text-sm font-semibold text-slate-900">Backup history</h2>
+                <h2 className="text-sm font-semibold text-slate-900">{tr("Backup history")}</h2>
                 <p className="text-xs text-slate-500">
                   {b.encryption.format} · key {b.encryption.key_id}
                 </p>
               </div>
-              <Table head={["Backup", "Kind", "Status", "Size", "Ratio", "Chunks (remote verified)", "Copies", "Restore drill"]}>
+              <Table head={["Backup", "Kind", "Status", "Size", "Ratio", "Chunks (remote verified)", "Copies", tr("Restore drill")]}>
                 {b.history.map((h) => (
                   <tr key={h.id}>
                     <Td className="font-mono text-xs text-slate-900">{h.id}</Td>

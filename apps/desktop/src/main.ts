@@ -91,12 +91,12 @@ async function ensureLog(line: string): Promise<void> {
 }
 
 const ENSURE_MESSAGES: Record<number, string> = {
-  [EXIT.ok]: "The services are running.",
-  [EXIT.notConfigured]: "The stack folder is not configured. Choose it in Settings.",
-  [EXIT.dockerUnavailable]: "Docker is not running. Start Docker Desktop and try again.",
+  [EXIT.ok]: "Servislar ishlayapti.",
+  [EXIT.notConfigured]: "Stack jildi sozlanmagan. Uni Sozlamalarda tanlang.",
+  [EXIT.dockerUnavailable]: "Docker ishlamayapti. Docker Desktop’ni ishga tushirib, qayta urinib ko‘ring.",
   [EXIT.composeFailed]:
-    "docker compose could not start the containers. If they were never built, build them once in the stack folder (see docs/DESKTOP_INSTALLATION.md).",
-  [EXIT.apiUnavailable]: "The containers started but the API did not answer within 3 minutes.",
+    "docker compose konteynerlarni ishga tushira olmadi. Agar ular hech qachon build qilinmagan bo‘lsa, stack jildida bir marta build qiling (docs/DESKTOP_INSTALLATION.md).",
+  [EXIT.apiUnavailable]: "Konteynerlar ishga tushdi, lekin API 3 daqiqa ichida javob bermadi.",
 };
 
 let ensuring = false;
@@ -104,12 +104,12 @@ let ensuring = false;
 async function startServices(
   interactive: boolean,
 ): Promise<{ ok: boolean; cancelled?: boolean; message?: string }> {
-  if (ensuring) return { ok: false, message: "The services are already being started." };
+  if (ensuring) return { ok: false, message: "Servislar allaqachon ishga tushirilmoqda." };
   if (
     interactive &&
     !(await confirm(
-      "Start the EduIntelligence services?",
-      "Runs docker compose up for the existing containers. Nothing is built, recreated or deleted.",
+      "EduIntelligence servislarini ishga tushirasizmi?",
+      "Mavjud konteynerlar uchun docker compose up bajariladi. Hech narsa build qilinmaydi, qayta yaratilmaydi yoki o‘chirilmaydi.",
     ))
   ) {
     return { ok: false, cancelled: true };
@@ -137,7 +137,7 @@ async function chooseStackFolder(): Promise<{
   stackDir?: string;
 }> {
   const options: Electron.OpenDialogOptions = {
-    title: "Choose the EduIntelligence stack folder",
+    title: "EduIntelligence stack jildini tanlang",
     properties: ["openDirectory"],
   };
   const picked = mainWindow
@@ -148,7 +148,7 @@ async function chooseStackFolder(): Promise<{
   if (!(await validStackDir(dir))) {
     return {
       ok: false,
-      error: "That folder does not contain docker-compose.yml and docker-compose.desktop.yml.",
+      error: "Bu jildda docker-compose.yml va docker-compose.desktop.yml yo‘q.",
     };
   }
   const before = settings.get().apiPort;
@@ -160,8 +160,8 @@ async function chooseStackFolder(): Promise<{
     await dialog.showMessageBox({
       type: "info",
       title: "EduIntelligence",
-      message: "EduIntelligence restarts to use the new stack.",
-      detail: `The stack's API port is ${port}.`,
+      message: "EduIntelligence yangi stack’dan foydalanish uchun qayta ishga tushadi.",
+      detail: `Stack API porti: ${port}.`,
     });
     app.relaunch();
     app.exit(0);
@@ -175,8 +175,8 @@ async function setAutostart(
   try {
     if (enabled) {
       const proceed = await confirm(
-        "Start the services automatically?",
-        "Creates the Windows scheduled task \\EduIntelligence\\EnsureStack for your account. It starts the existing containers after sign-in and every 6 hours, without administrator rights. Uninstalling the app removes it.",
+        "Servislar avtomatik ishga tushirilsinmi?",
+        "Hisobingiz uchun \\EduIntelligence\\EnsureStack Windows rejalashtirilgan vazifasi yaratiladi. U tizimga kirgandan keyin va har 6 soatda mavjud konteynerlarni administrator huquqisiz ishga tushiradi. Ilova o‘chirilganda u ham o‘chiriladi.",
       );
       if (!proceed) return { ok: false, cancelled: true, enabled: await autostartEnabled() };
       await enableAutostart(taskSpec());
@@ -233,7 +233,7 @@ function showWindow(): void {
 async function confirm(message: string, detail: string): Promise<boolean> {
   const options = {
     type: "warning" as const,
-    buttons: ["Cancel", "Continue"],
+    buttons: ["Bekor qilish", "Davom etish"],
     defaultId: 0,
     cancelId: 0,
     noLink: true,
@@ -254,10 +254,10 @@ async function changeWorker(action: "start-worker" | "stop-worker"): Promise<{
 }> {
   const stopping = action === "stop-worker";
   const proceed = await confirm(
-    stopping ? "Stop the background worker?" : "Start the background worker?",
+    stopping ? "Fon workeri to‘xtatilsinmi?" : "Fon workeri ishga tushirilsinmi?",
     stopping
-      ? "Scheduled synchronization, imports and model training pause until it is started again. A running job is recorded as interrupted."
-      : "The worker resumes scheduled jobs. Approval gates still apply.",
+      ? "Rejalashtirilgan sinxronlash, importlar va model o‘qitish u qayta ishga tushirilguncha to‘xtaydi. Bajarilayotgan vazifa to‘xtatilgan deb qayd etiladi."
+      : "Worker rejalashtirilgan vazifalarni davom ettiradi. Tasdiqlash shlyuzlari amal qilishda davom etadi.",
   );
   if (!proceed) return { ok: false, cancelled: true };
   try {
@@ -272,10 +272,10 @@ async function changeWorker(action: "start-worker" | "stop-worker"): Promise<{
 async function workerLabel(): Promise<string> {
   const status = await stackStatus(stackDir());
   if (!status.available) {
-    return status.error === "stack_not_configured" ? "Worker: stack not configured" : "Worker: Docker unavailable";
+    return status.error === "stack_not_configured" ? "Worker: stack sozlanmagan" : "Worker: Docker mavjud emas";
   }
   const worker = status.services.find((s) => s.service === "worker");
-  return `Worker: ${worker ? worker.state : "not created"}`;
+  return `Worker: ${worker ? worker.state : "yaratilmagan"}`;
 }
 
 async function refreshTray(): Promise<void> {
@@ -284,18 +284,18 @@ async function refreshTray(): Promise<void> {
   tray.setToolTip(`EduIntelligence — ${label}`);
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: "Open EduIntelligence", click: showWindow },
+      { label: "EduIntelligence’ni ochish", click: showWindow },
       ...(homePath() === "/desktop/"
-        ? [{ label: "Open synchronization", click: () => openPage("/desktop/sync/") }]
+        ? [{ label: "Sinxronlashni ochish", click: () => openPage("/desktop/sync/") }]
         : []),
       { type: "separator" },
       { label, enabled: false },
-      { label: "Start services…", click: () => void startServices(true) },
-      { label: "Start worker…", click: () => void changeWorker("start-worker") },
-      { label: "Stop worker…", click: () => void changeWorker("stop-worker") },
+      { label: "Servislarni ishga tushirish…", click: () => void startServices(true) },
+      { label: "Workerni ishga tushirish…", click: () => void changeWorker("start-worker") },
+      { label: "Workerni to‘xtatish…", click: () => void changeWorker("stop-worker") },
       { type: "separator" },
       {
-        label: "Quit EduIntelligence (worker keeps running)",
+        label: "EduIntelligence’dan chiqish (worker ishlashda davom etadi)",
         click: () => {
           quitting = true;
           app.quit();
@@ -513,7 +513,7 @@ if (ENSURE) {
     .whenReady()
     .then(start)
     .catch((error: unknown) => {
-      dialog.showErrorBox("EduIntelligence failed to start", (error as Error).message);
+      dialog.showErrorBox("EduIntelligence ishga tushmadi", (error as Error).message);
       app.exit(1);
     });
 }
