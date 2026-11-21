@@ -6,6 +6,7 @@ import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Columns } from "@/components/charts";
 import { EmptyRow, Table, Td } from "@/components/ui";
 import { type SubjectRow, num, pct, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+import { tr } from "@/lib/i18n";
 
 export default function SubjectsPage() {
   const { filters, query } = useAnalyticsFilters();
@@ -14,22 +15,22 @@ export default function SubjectsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">Subjects</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Subjects")}</h1>
       <DataStatus envelope={subjects.data} exportView="subjects" />
       {subjects.data?.data ? (
         <>
-          <Panel title="Average score by subject">
+          <Panel title={tr("Average score by subject")}>
             <Columns
               horizontal
               height={rows.length > 6 ? "h-80" : "h-48"}
-              ariaLabel="Average score by subject"
+              ariaLabel={tr("Average score by subject")}
               format={(v) => v.toFixed(1)}
               points={rows.map((s) => ({ label: s.subject, value: s.average_score }))}
             />
           </Panel>
-          <Panel title="Subject table">
+          <Panel title={tr("Subject table")}>
             <Table head={["Subject", "Attempts", "Average", "Median (approx.)", "Completion", "Change vs previous month", "Months"]}>
-              {rows.length === 0 ? <EmptyRow colSpan={7}>No subject has enough learners in this slice.</EmptyRow> : null}
+              {rows.length === 0 ? <EmptyRow colSpan={7}>{tr("No subject has enough learners in this slice.")}</EmptyRow> : null}
               {rows.map((s) => (
                 <tr key={s.subject_id}>
                   <Td>

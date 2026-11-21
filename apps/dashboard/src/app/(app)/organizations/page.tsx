@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Input, Label, Table, 
 import { ApiError, api } from "@/lib/api";
 import { can, formatDate, useMe } from "@/lib/session";
 import type { Organization } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 const KEY = ["organizations"] as const;
 
@@ -30,11 +31,11 @@ function CreateOrganization() {
   return (
     <form onSubmit={onSubmit} className="flex flex-wrap items-end gap-3 border-b border-slate-200 px-5 py-4">
       <div className="w-64">
-        <Label htmlFor="org-name">Name</Label>
+        <Label htmlFor="org-name">{tr("Name")}</Label>
         <Input id="org-name" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} />
       </div>
       <div className="w-48">
-        <Label htmlFor="org-slug">Slug</Label>
+        <Label htmlFor="org-slug">{tr("Slug")}</Label>
         <Input
           id="org-slug"
           value={slug}
@@ -44,7 +45,7 @@ function CreateOrganization() {
         />
       </div>
       <Button type="submit" disabled={create.isPending}>
-        Create
+        {tr("Create")}
       </Button>
       {create.error ? (
         <div className="w-full">
@@ -64,9 +65,9 @@ export default function OrganizationsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-900">Organizations</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Organizations")}</h1>
       <Card>
-        <CardHeader title="Tenants" description="Organizations visible to you." />
+        <CardHeader title={tr("Tenants")} description={tr("Organizations visible to you.")} />
         {can(me, "org:manage") ? <CreateOrganization /> : null}
         {error ? (
           <div className="p-5">
@@ -74,13 +75,13 @@ export default function OrganizationsPage() {
           </div>
         ) : (
           <Table head={["Name", "Slug", "Status", "Created"]}>
-            {isPending ? <EmptyRow colSpan={4}>Loading…</EmptyRow> : null}
-            {data && data.length === 0 ? <EmptyRow colSpan={4}>No organizations yet.</EmptyRow> : null}
+            {isPending ? <EmptyRow colSpan={4}>{tr("Loading…")}</EmptyRow> : null}
+            {data && data.length === 0 ? <EmptyRow colSpan={4}>{tr("No organizations yet.")}</EmptyRow> : null}
             {data?.map((org) => (
               <tr key={org.id}>
                 <Td className="font-medium text-slate-900">{org.name}</Td>
                 <Td className="font-mono text-xs">{org.slug}</Td>
-                <Td>{org.is_active ? <Badge tone="success">Active</Badge> : <Badge>Inactive</Badge>}</Td>
+                <Td>{org.is_active ? <Badge tone="success">{tr("Active")}</Badge> : <Badge>{tr("Inactive")}</Badge>}</Td>
                 <Td>{formatDate(org.created_at)}</Td>
               </tr>
             ))}

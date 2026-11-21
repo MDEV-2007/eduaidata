@@ -28,6 +28,7 @@ import {
   type WorkerActionResult,
 } from "@/lib/desktop";
 import { can, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 function Toggle({
   checked,
@@ -82,20 +83,20 @@ function AppSettings() {
     mutationFn: (patch: Partial<Pick<DesktopSettings, "closeToTray" | "startMinimized">>) => b!.setSettings(patch),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["bridge", "settings"] }),
   });
-  if (!b) return <p className="text-sm text-zinc-500">Available in the desktop app.</p>;
+  if (!b) return <p className="text-sm text-zinc-500">{tr("Available in the desktop app.")}</p>;
   if (!settings.data) return <QueryState isPending={settings.isPending} error={settings.error} />;
   return (
     <div className="divide-y divide-white/[0.05]">
       <Toggle
-        label="Keep running in the tray when the window closes"
-        hint="Closing the window never stops the background worker either way."
+        label={tr("Keep running in the tray when the window closes")}
+        hint={tr("Closing the window never stops the background worker either way.")}
         checked={settings.data.closeToTray}
         disabled={save.isPending}
         onChange={(v) => save.mutate({ closeToTray: v })}
       />
       <Toggle
-        label="Start minimized"
-        hint="Open only the tray icon when the app starts."
+        label={tr("Start minimized")}
+        hint={tr("Open only the tray icon when the app starts.")}
         checked={settings.data.startMinimized}
         disabled={save.isPending}
         onChange={(v) => save.mutate({ startMinimized: v })}
@@ -121,11 +122,11 @@ function BackgroundServices() {
   const toggle = useMutation({
     mutationFn: (enabled: boolean) => b!.setAutostart(enabled),
     onSuccess: (r) => {
-      setError(r.ok || r.cancelled ? null : (r.error ?? "Failed."));
+      setError(r.ok || r.cancelled ? null : (r.error ?? tr("Failed.")));
       void queryClient.invalidateQueries({ queryKey: ["bridge", "autostart"] });
     },
   });
-  if (!b) return <p className="text-sm text-zinc-500">Available in the desktop app.</p>;
+  if (!b) return <p className="text-sm text-zinc-500">{tr("Available in the desktop app.")}</p>;
   if (!settings.data) return <QueryState isPending={settings.isPending} error={settings.error} />;
   return (
     <div className="space-y-4">
@@ -136,8 +137,8 @@ function BackgroundServices() {
         ]}
       />
       <Toggle
-        label="Start the services automatically"
-        hint="A Windows scheduled task for your account starts the existing containers after sign-in and every 6 hours. No administrator rights; nothing is built or deleted."
+        label={tr("Start the services automatically")}
+        hint={tr("A Windows scheduled task for your account starts the existing containers after sign-in and every 6 hours. No administrator rights; nothing is built or deleted.")}
         checked={autostart.data?.enabled ?? false}
         disabled={!autostart.data?.supported || toggle.isPending || !settings.data.stackConfigured}
         onChange={(v) => toggle.mutate(v)}
@@ -165,24 +166,24 @@ function WorkerControls() {
       void queryClient.invalidateQueries({ queryKey: ["desktop", "status"] });
     },
   });
-  if (!b) return <p className="text-sm text-zinc-500">Available in the desktop app.</p>;
+  if (!b) return <p className="text-sm text-zinc-500">{tr("Available in the desktop app.")}</p>;
   const worker = stack.data?.services.find((s) => s.service === "worker");
   return (
     <div className="space-y-3">
       <StatusText tone={worker?.state === "running" ? "ok" : worker ? "warn" : "idle"}>
-        Worker container: {worker ? worker.state : stack.data?.available === false ? "Docker unavailable" : "not created"}
+        Worker container: {worker ? worker.state : stack.data?.available === false ? tr("Docker unavailable") : "not created"}
       </StatusText>
       <div className="flex gap-2">
         <DButton disabled={action.isPending} onClick={() => action.mutate("start")}>
-          <Power className="size-3.5" /> Start worker
+          <Power className="size-3.5" /> {tr("Start worker")}
         </DButton>
         <DButton variant="danger" disabled={action.isPending} onClick={() => action.mutate("stop")}>
-          <Power className="size-3.5" /> Stop worker
+          <Power className="size-3.5" /> {tr("Stop worker")}
         </DButton>
       </div>
-      <p className="text-xs text-zinc-500">Both actions ask for confirmation. Stopping marks a running job as interrupted.</p>
+      <p className="text-xs text-zinc-500">{tr("Both actions ask for confirmation. Stopping marks a running job as interrupted.")}</p>
       {result && !result.cancelled ? (
-        <Notice tone={result.ok ? "ok" : "bad"}>{result.ok ? "Done." : `Failed: ${result.error}`}</Notice>
+        <Notice tone={result.ok ? "ok" : "bad"}>{result.ok ? tr("Done.") : `Failed: ${result.error}`}</Notice>
       ) : null}
     </div>
   );
@@ -220,17 +221,17 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" />
+      <PageHeader title={tr("Settings")} />
       <div className="grid grid-cols-12 gap-4">
-        <Panel title="Desktop app" icon={<Monitor className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Desktop app")} icon={<Monitor className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <AppSettings />
         </Panel>
 
-        <Panel title="Background services" icon={<Boxes className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Background services")} icon={<Boxes className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <BackgroundServices />
         </Panel>
 
-        <Panel title="Synchronization" icon={<RefreshCw className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Synchronization")} icon={<RefreshCw className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <QueryState isPending={scheduler.isPending} error={scheduler.error} />
           {sync ? (
             <div className="space-y-3">
@@ -242,17 +243,17 @@ export default function SettingsPage() {
                 ]}
               />
               <Link href="/desktop/sync/" className="text-sm text-emerald-400 hover:underline">
-                {isAdmin ? "Change schedule" : "View schedule"}
+                {isAdmin ? tr("Change schedule") : tr("View schedule")}
               </Link>
             </div>
           ) : null}
         </Panel>
 
-        <Panel title="Background worker" icon={<Wrench className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Background worker")} icon={<Wrench className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <WorkerControls />
         </Panel>
 
-        <Panel title="Databases and storage" icon={<Server className="size-3.5" />} className="col-span-12 lg:col-span-6">
+        <Panel title={tr("Databases and storage")} icon={<Server className="size-3.5" />} className="col-span-12 lg:col-span-6">
           <QueryState isPending={status.isPending} error={status.error} />
           {status.data ? (
             <KeyValues
@@ -268,7 +269,7 @@ export default function SettingsPage() {
           ) : null}
         </Panel>
 
-        <Panel title="About and diagnostics" icon={<Download className="size-3.5" />} className="col-span-12">
+        <Panel title={tr("About and diagnostics")} icon={<Download className="size-3.5" />} className="col-span-12">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <KeyValues
               rows={[
@@ -278,12 +279,11 @@ export default function SettingsPage() {
               ]}
             />
             <DButton onClick={exportDiagnostics} disabled={!status.data}>
-              <Download className="size-3.5" /> Export diagnostics
+              <Download className="size-3.5" /> {tr("Export diagnostics")}
             </DButton>
           </div>
           <p className="mt-3 text-xs text-zinc-500">
-            The diagnostics file contains service health, schedule, job summaries and machine metrics. It contains no
-            credentials, URLs or learner records.
+            {tr("The diagnostics file contains service health, schedule, job summaries and machine metrics. It contains no credentials, URLs or learner records.")}
           </p>
         </Panel>
       </div>

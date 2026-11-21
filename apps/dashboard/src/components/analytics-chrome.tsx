@@ -12,6 +12,7 @@ import {
   useAnalyticsFilters,
 } from "@/lib/analytics";
 import type { Organization } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 const toMonth = (iso?: string) => (iso ? iso.slice(0, 7) : "");
 const fromMonth = (value: string) => (value ? `${value}-01` : "");
@@ -37,7 +38,7 @@ export function FilterBar() {
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3">
       <div className="w-48">
-        <Label htmlFor="f-org">Organization</Label>
+        <Label htmlFor="f-org">{tr("Organization")}</Label>
         <Select id="f-org" value={filters.organization_id ?? ""} onChange={(e) => setFilters({ organization_id: e.target.value })}>
           {orgs.data?.map((o) => (
             <option key={o.id} value={o.id}>
@@ -47,14 +48,14 @@ export function FilterBar() {
         </Select>
       </div>
       <div className="w-32">
-        <Label htmlFor="f-data">Data</Label>
+        <Label htmlFor="f-data">{tr("Data")}</Label>
         <Select id="f-data" value={filters.synthetic ?? "false"} onChange={(e) => setFilters({ synthetic: e.target.value === "true" ? "true" : "" })}>
-          <option value="false">Real</option>
-          <option value="true">Synthetic</option>
+          <option value="false">{tr("Real")}</option>
+          <option value="true">{tr("Synthetic")}</option>
         </Select>
       </div>
       <div className="w-36">
-        <Label htmlFor="f-from">From month</Label>
+        <Label htmlFor="f-from">{tr("From month")}</Label>
         <input
           id="f-from"
           type="month"
@@ -64,7 +65,7 @@ export function FilterBar() {
         />
       </div>
       <div className="w-36">
-        <Label htmlFor="f-to">To month</Label>
+        <Label htmlFor="f-to">{tr("To month")}</Label>
         <input
           id="f-to"
           type="month"
@@ -74,9 +75,9 @@ export function FilterBar() {
         />
       </div>
       <div className="w-40">
-        <Label htmlFor="f-subject">Subject</Label>
+        <Label htmlFor="f-subject">{tr("Subject")}</Label>
         <Select id="f-subject" value={filters.subject_id ?? ""} onChange={(e) => setFilters({ subject_id: e.target.value, topic_id: "" })}>
-          <option value="">All</option>
+          <option value="">{tr("All")}</option>
           {opts?.subjects.map((s) => (
             <option key={s.id} value={s.id}>
               {s.label}
@@ -85,9 +86,9 @@ export function FilterBar() {
         </Select>
       </div>
       <div className="w-24">
-        <Label htmlFor="f-grade">Grade</Label>
+        <Label htmlFor="f-grade">{tr("Grade")}</Label>
         <Select id="f-grade" value={filters.grade ?? ""} onChange={(e) => setFilters({ grade: e.target.value })}>
-          <option value="">All</option>
+          <option value="">{tr("All")}</option>
           {opts?.grades.map((g) => (
             <option key={g} value={String(g)}>
               {g}
@@ -96,9 +97,9 @@ export function FilterBar() {
         </Select>
       </div>
       <div className="w-32">
-        <Label htmlFor="f-type">Assessment type</Label>
+        <Label htmlFor="f-type">{tr("Assessment type")}</Label>
         <Select id="f-type" value={filters.assessment_type ?? ""} onChange={(e) => setFilters({ assessment_type: e.target.value })}>
-          <option value="">All</option>
+          <option value="">{tr("All")}</option>
           {opts?.assessment_types.map((t) => (
             <option key={t} value={t}>
               {t}
@@ -107,9 +108,9 @@ export function FilterBar() {
         </Select>
       </div>
       <div className="w-40">
-        <Label htmlFor="f-topic">Topic</Label>
+        <Label htmlFor="f-topic">{tr("Topic")}</Label>
         <Select id="f-topic" value={filters.topic_id ?? ""} onChange={(e) => setFilters({ topic_id: e.target.value })}>
-          <option value="">All</option>
+          <option value="">{tr("All")}</option>
           {topics.map((t) => (
             <option key={t.id} value={t.id}>
               {t.label}
@@ -123,7 +124,7 @@ export function FilterBar() {
           setFilters({ date_from: "", date_to: "", subject_id: "", grade: "", assessment_type: "", topic_id: "" })
         }
       >
-        Reset
+        {tr("Reset")}
       </Button>
     </div>
   );
@@ -134,14 +135,14 @@ export function DataStatus<T>({ envelope, exportView }: { envelope?: Envelope<T>
   const { filters } = useAnalyticsFilters();
   if (!envelope) return null;
   if (envelope.dataset_version === null) {
-    return <Alert>{envelope.message ?? "No approved analytics version yet."}</Alert>;
+    return <Alert>{envelope.message ?? tr("No approved analytics version yet.")}</Alert>;
   }
   const s = envelope.suppression;
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
       {envelope.synthetic ? (
         <span className="inline-flex items-center gap-2">
-          <SyntheticBadge /> Synthetic data — not real learners
+          <SyntheticBadge /> {tr("Synthetic data — not real learners")}
         </span>
       ) : null}
       <span>Published dataset v{envelope.dataset_version}</span>
@@ -156,7 +157,7 @@ export function DataStatus<T>({ envelope, exportView }: { envelope?: Envelope<T>
       ) : null}
       {exportView ? (
         <a className="font-medium text-emerald-700 hover:underline" href={exportHref(exportView, filters)}>
-          Export CSV
+          {tr("Export CSV")}
         </a>
       ) : null}
     </div>

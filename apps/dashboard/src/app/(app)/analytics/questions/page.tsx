@@ -4,6 +4,7 @@ import { useState } from "react";
 import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { Badge, EmptyRow, Label, Select, Table, Td } from "@/components/ui";
 import { type QuestionRow, num, pct, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+import { tr } from "@/lib/i18n";
 
 const FLAG_LABEL: Record<string, string> = {
   too_easy: "too easy",
@@ -20,23 +21,23 @@ export default function QuestionsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">Question intelligence</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Question intelligence")}</h1>
       <DataStatus envelope={questions.data} exportView="questions" />
       {questions.data?.data ? (
         <Panel
           title={`Questions (${rows.length}, ${flagged} flagged for review)`}
-          description="Discrimination: item–total correlation from 50+ responses per month. IRT difficulty (logits, higher = harder) comes from the deployed Rasch calibration."
+          description={tr("Discrimination: item–total correlation from 50+ responses per month. IRT difficulty (logits, higher = harder) comes from the deployed Rasch calibration.")}
         >
           <div className="mb-4 w-48">
-            <Label htmlFor="q-order">Order</Label>
+            <Label htmlFor="q-order">{tr("Order")}</Label>
             <Select id="q-order" value={order} onChange={(e) => setOrder(e.target.value)}>
-              <option value="hardest">Hardest first</option>
-              <option value="easiest">Easiest first</option>
-              <option value="discrimination">Lowest discrimination</option>
+              <option value="hardest">{tr("Hardest first")}</option>
+              <option value="easiest">{tr("Easiest first")}</option>
+              <option value="discrimination">{tr("Lowest discrimination")}</option>
             </Select>
           </div>
           <Table head={["Question", "Subject", "Topic", "Responses", "Correct", "Unanswered", "Time (approx.)", "Discrimination", "IRT difficulty", "Flags"]}>
-            {rows.length === 0 ? <EmptyRow colSpan={10}>No question has enough learners in this slice.</EmptyRow> : null}
+            {rows.length === 0 ? <EmptyRow colSpan={10}>{tr("No question has enough learners in this slice.")}</EmptyRow> : null}
             {rows.map((q) => (
               <tr key={q.question_id}>
                 <Td className="font-medium text-slate-900">{q.question}</Td>
@@ -51,7 +52,7 @@ export default function QuestionsPage() {
                 <Td className="tabular-nums">{q.discrimination_index ?? "—"}</Td>
                 <Td className="tabular-nums">
                   {q.irt_difficulty === null ? (
-                    <span className="text-slate-400">uncalibrated</span>
+                    <span className="text-slate-400">{tr("uncalibrated")}</span>
                   ) : (
                     <span title={`SE ${q.irt_standard_error ?? "—"}`}>
                       {q.irt_difficulty.toFixed(2)}

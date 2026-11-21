@@ -7,6 +7,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { isConnectivityError } from "@/lib/connection";
+import { tr } from "@/lib/i18n";
 
 // --- API types (apps/api/src/eduintel/modules/desktop) ---------------------------------
 
@@ -64,24 +65,24 @@ export type SyncMode = "synthetic" | "not_configured" | "real_not_approved" | "r
 /** What kind of data this computer can receive. Approval is not proof of a connection. */
 export const SYNC_MODE: Record<SyncMode, { label: string; tone: "ok" | "warn" | "idle" | "info"; detail: string }> = {
   synthetic: {
-    label: "Synthetic source",
+    label: tr("Synthetic source"),
     tone: "info",
-    detail: "The configured source serves synthetic data. Nothing on this computer is real learner data.",
+    detail: tr("The configured source serves synthetic data. Nothing on this computer is real learner data."),
   },
   not_configured: {
-    label: "No export source configured",
+    label: tr("No export source configured"),
     tone: "idle",
-    detail: "The eduexport URL and service key are not set. Local data keeps working offline; nothing is pulled.",
+    detail: tr("The eduexport URL and service key are not set. Local data keeps working offline; nothing is pulled."),
   },
   real_not_approved: {
-    label: "Real source configured, not approved",
+    label: tr("Real source configured, not approved"),
     tone: "warn",
-    detail: "Real learner data stays blocked until the legal basis, agreements and written approval exist.",
+    detail: tr("Real learner data stays blocked until the legal basis, agreements and written approval exist."),
   },
   real_approved: {
-    label: "Real source approved",
+    label: tr("Real source approved"),
     tone: "ok",
-    detail: "Runs may pull real learner data. Whether a run succeeded is shown in the run history below.",
+    detail: tr("Runs may pull real learner data. Whether a run succeeded is shown in the run history below."),
   },
 };
 
@@ -176,12 +177,12 @@ export function gateReason(reason: string): string {
     return `No active data contract for ${reason.split(":")[1]}.`;
   }
   const text: Record<string, string> = {
-    source_not_configured: "No eduexport source is configured (EI_EDUEXPORT_* settings are empty).",
-    source_id_invalid: "The configured source id is not valid.",
-    source_missing: "The configured data source does not exist.",
-    source_inactive: "The data source is deactivated.",
+    source_not_configured: tr("No eduexport source is configured (EI_EDUEXPORT_* settings are empty)."),
+    source_id_invalid: tr("The configured source id is not valid."),
+    source_missing: tr("The configured data source does not exist."),
+    source_inactive: tr("The data source is deactivated."),
     real_data_not_approved:
-      "Real learner data is not approved. The legal basis, agreements and explicit operational approval are required first.",
+      tr("Real learner data is not approved. The legal basis, agreements and explicit operational approval are required first."),
   };
   return text[reason] ?? reason;
 }

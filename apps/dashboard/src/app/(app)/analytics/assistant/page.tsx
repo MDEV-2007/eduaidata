@@ -8,6 +8,7 @@ import { Alert, Badge, Button, SyntheticBadge, Table, Td } from "@/components/ui
 import { api, ApiError } from "@/lib/api";
 import { useAnalyticsFilters } from "@/lib/analytics";
 import type { AskResponse, Capability, Cell, ChartSpec, Fact, FactKind } from "@/lib/assistant";
+import { tr } from "@/lib/i18n";
 
 const KIND_TONE: Record<FactKind, "success" | "warning" | "neutral"> = {
   measured: "success",
@@ -72,7 +73,7 @@ function AnswerView({ turn }: { turn: Turn }) {
           </p>
           {answer.explanation ? (
             <p className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-700">
-              <span className="mr-1 text-xs font-medium text-slate-500">AI explanation (checked against the figures):</span>
+              <span className="mr-1 text-xs font-medium text-slate-500">{tr("AI explanation (checked against the figures):")}</span>
               {answer.explanation}
             </p>
           ) : null}
@@ -122,7 +123,7 @@ function AnswerView({ turn }: { turn: Turn }) {
             </ul>
           ) : null}
           <details className="text-xs text-slate-500">
-            <summary className="cursor-pointer">How this was computed</summary>
+            <summary className="cursor-pointer">{tr("How this was computed")}</summary>
             <p className="mt-1">
               Dataset version v{response.dataset_version} · privacy threshold k={response.k_threshold} · operations:{" "}
               {response.plan?.operations.join(", ") || "none"} · metrics: {response.plan?.metrics.join(", ") || "none"}
@@ -175,16 +176,16 @@ export default function AssistantPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">Analytics assistant</h1>
+        <h1 className="text-xl font-semibold text-slate-900">{tr("Analytics assistant")}</h1>
         <p className="mt-1 text-sm text-slate-500">
           Ask in English, Uzbek or Russian. Answers use only approved, privacy-suppressed analytics and governed metrics;
           the selected filters above apply.
         </p>
       </div>
-      <Panel title="Ask a question">
+      <Panel title={tr("Ask a question")}>
         <form onSubmit={onSubmit} className="space-y-3">
           <label htmlFor="assistant-q" className="sr-only">
-            Question
+            {tr("Question")}
           </label>
           <textarea
             id="assistant-q"
@@ -198,12 +199,12 @@ export default function AssistantPage() {
             }}
             maxLength={500}
             rows={2}
-            placeholder="e.g. Which assessment items require review?"
+            placeholder={tr("e.g. Which assessment items require review?")}
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" disabled={ask.isPending || question.trim().length < 3 || !filters.organization_id}>
-              {ask.isPending ? "Analysing…" : "Ask"}
+              {ask.isPending ? tr("Analysing…") : "Ask"}
             </Button>
             {examples.map((ex) => (
               <button
@@ -221,7 +222,7 @@ export default function AssistantPage() {
           </div>
         </form>
       </Panel>
-      {ask.error ? <Alert>{ask.error instanceof ApiError ? ask.error.message : "Request failed"}</Alert> : null}
+      {ask.error ? <Alert>{ask.error instanceof ApiError ? ask.error.message: tr("Request failed")}</Alert> : null}
       {turns.map((turn) => (
         <AnswerView key={turn.id} turn={turn} />
       ))}

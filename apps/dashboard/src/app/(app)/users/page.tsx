@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Input, Label, Select,
 import { ApiError, api } from "@/lib/api";
 import { formatDate, formatRole } from "@/lib/session";
 import { ROLES, type Organization, type Role, type User } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 const KEY = ["users"] as const;
 
@@ -41,11 +42,11 @@ function CreateUser({ organizations }: { organizations: Organization[] }) {
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-3">
       <div>
-        <Label htmlFor="u-email">Email</Label>
+        <Label htmlFor="u-email">{tr("Email")}</Label>
         <Input id="u-email" type="email" value={form.email} onChange={set("email")} required />
       </div>
       <div>
-        <Label htmlFor="u-name">Display name</Label>
+        <Label htmlFor="u-name">{tr("Display name")}</Label>
         <Input id="u-name" value={form.display_name} onChange={set("display_name")} required />
       </div>
       <div>
@@ -61,7 +62,7 @@ function CreateUser({ organizations }: { organizations: Organization[] }) {
         />
       </div>
       <div>
-        <Label htmlFor="u-role">Role</Label>
+        <Label htmlFor="u-role">{tr("Role")}</Label>
         <Select id="u-role" value={form.role} onChange={set("role")}>
           {ROLES.map((r) => (
             <option key={r} value={r}>
@@ -71,9 +72,9 @@ function CreateUser({ organizations }: { organizations: Organization[] }) {
         </Select>
       </div>
       <div>
-        <Label htmlFor="u-org">Organization</Label>
+        <Label htmlFor="u-org">{tr("Organization")}</Label>
         <Select id="u-org" value={form.organization_id} onChange={set("organization_id")}>
-          <option value="">Platform-wide</option>
+          <option value="">{tr("Platform-wide")}</option>
           {organizations.map((o) => (
             <option key={o.id} value={o.id}>
               {o.name}
@@ -83,7 +84,7 @@ function CreateUser({ organizations }: { organizations: Organization[] }) {
       </div>
       <div className="flex items-end">
         <Button type="submit" disabled={create.isPending}>
-          Create user
+          {tr("Create user")}
         </Button>
       </div>
       {create.error ? (
@@ -110,16 +111,16 @@ export default function UsersPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <h1 className="text-xl font-semibold text-slate-900">Users &amp; Roles</h1>
       <Card>
-        <CardHeader title="Users" description="Operator accounts you can manage. Learners never have accounts here." />
+        <CardHeader title={tr("Users")} description={tr("Operator accounts you can manage. Learners never have accounts here.")} />
         <CreateUser organizations={orgs.data ?? []} />
         {users.error ? (
           <div className="p-5">
             <Alert>{(users.error as ApiError).message}</Alert>
           </div>
         ) : (
-          <Table head={["User", "Roles", "MFA", "Status", "Last sign-in"]}>
-            {users.isPending ? <EmptyRow colSpan={5}>Loading…</EmptyRow> : null}
-            {users.data && users.data.length === 0 ? <EmptyRow colSpan={5}>No users.</EmptyRow> : null}
+          <Table head={["User", "Roles", "MFA", "Status", tr("Last sign-in")]}>
+            {users.isPending ? <EmptyRow colSpan={5}>{tr("Loading…")}</EmptyRow> : null}
+            {users.data && users.data.length === 0 ? <EmptyRow colSpan={5}>{tr("No users.")}</EmptyRow> : null}
             {users.data?.map((u) => (
               <tr key={u.id}>
                 <Td>
@@ -135,8 +136,8 @@ export default function UsersPage() {
                     ))}
                   </div>
                 </Td>
-                <Td>{u.mfa_enabled ? <Badge tone="success">On</Badge> : <Badge tone="warning">Off</Badge>}</Td>
-                <Td>{u.is_active ? <Badge tone="success">Active</Badge> : <Badge>Disabled</Badge>}</Td>
+                <Td>{u.mfa_enabled ? <Badge tone="success">{tr("On")}</Badge> : <Badge tone="warning">{tr("Off")}</Badge>}</Td>
+                <Td>{u.is_active ? <Badge tone="success">{tr("Active")}</Badge> : <Badge>{tr("Disabled")}</Badge>}</Td>
                 <Td>{formatDate(u.last_login_at)}</Td>
               </tr>
             ))}

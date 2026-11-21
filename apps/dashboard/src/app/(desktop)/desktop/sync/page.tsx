@@ -35,6 +35,7 @@ import {
   type SchedulerState,
 } from "@/lib/desktop";
 import { can, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 const INTERVALS = [12, 24, 48, 72, 168];
 
@@ -58,21 +59,21 @@ function ScheduleControls({
       setMessage(null);
       void refresh();
     },
-    onError: (e) => setMessage({ tone: "bad", text: e instanceof ApiError ? e.message : "Update failed" }),
+    onError: (e) => setMessage({ tone: "bad", text: e instanceof ApiError ? e.message: tr("Update failed") }),
   });
 
   const run = useMutation({
     mutationFn: () =>
       api<{ run_id: string }>(`/desktop/scheduler/${SYNC_KIND}/run`, { method: "POST" }),
     onSuccess: (body) => {
-      setMessage({ tone: "ok", text: "Manual run queued. Its progress is shown under Run progress." });
+      setMessage({ tone: "ok", text: tr("Manual run queued. Its progress is shown under Run progress.") });
       onQueued(body.run_id);
       void refresh();
     },
     onError: (e) => {
       setMessage({
         tone: e instanceof ApiError && e.code === "sync_blocked" ? "warn" : "bad",
-        text: e instanceof ApiError ? e.message : "Request failed",
+        text: e instanceof ApiError ? e.message: tr("Request failed"),
       });
       void refresh();
     },
@@ -84,24 +85,24 @@ function ScheduleControls({
       <div className="flex flex-wrap items-center gap-2">
         {state.enabled ? (
           <DButton disabled={!canManage || busy} onClick={() => update.mutate({ enabled: false })}>
-            Disable scheduler
+            {tr("Disable scheduler")}
           </DButton>
         ) : (
           <DButton variant="primary" disabled={!canManage || busy} onClick={() => update.mutate({ enabled: true })}>
-            Enable scheduler
+            {tr("Enable scheduler")}
           </DButton>
         )}
         {state.paused ? (
           <DButton disabled={!canManage || busy} onClick={() => update.mutate({ paused: false })}>
-            <Play className="size-3.5" /> Resume
+            <Play className="size-3.5" /> {tr("Resume")}
           </DButton>
         ) : (
           <DButton disabled={!canManage || busy || !state.enabled} onClick={() => update.mutate({ paused: true })}>
-            <Pause className="size-3.5" /> Pause
+            <Pause className="size-3.5" /> {tr("Pause")}
           </DButton>
         )}
         <label className="ml-2 flex items-center gap-2 text-sm text-zinc-400">
-          Interval
+          {tr("Interval")}
           <select
             className="h-8 rounded-md border border-white/10 bg-zinc-900 px-2 text-sm text-zinc-200 disabled:opacity-40"
             value={state.interval_hours}
@@ -116,11 +117,11 @@ function ScheduleControls({
           </select>
         </label>
         <DButton className="ml-auto" disabled={!canManage || busy} onClick={() => run.mutate()}>
-          <PlayCircle className="size-3.5" /> Start manual sync
+          <PlayCircle className="size-3.5" /> {tr("Start manual sync")}
         </DButton>
       </div>
       {!canManage ? (
-        <p className="text-xs text-zinc-500">Changing the schedule or starting a run requires the super administrator role.</p>
+        <p className="text-xs text-zinc-500">{tr("Changing the schedule or starting a run requires the super administrator role.")}</p>
       ) : null}
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
     </div>
@@ -169,18 +170,18 @@ export default function SyncPage() {
   return (
     <>
       <PageHeader
-        title="Synchronization"
-        subtitle="Incremental pull from IlmIldizi eduexport on a persistent schedule. Times are shown in this computer's local time."
+        title={tr("Synchronization")}
+        subtitle={tr("Incremental pull from IlmIldizi eduexport on a persistent schedule. Times are shown in this computer's local time.")}
       />
       <QueryState isPending={scheduler.isPending} error={scheduler.error} />
       {state ? (
         <div className="grid grid-cols-12 gap-4">
           {status.data ? (
-            <Panel title="Data source" icon={<Cable className="size-3.5" />} className="col-span-12">
+            <Panel title={tr("Data source")} icon={<Cable className="size-3.5" />} className="col-span-12">
               <DataSource sync={status.data.sync} interval={state.interval_hours} />
             </Panel>
           ) : null}
-          <Panel title="Schedule" icon={<CalendarClock className="size-3.5" />} className="col-span-12 lg:col-span-7">
+          <Panel title={tr("Schedule")} icon={<CalendarClock className="size-3.5" />} className="col-span-12 lg:col-span-7">
             <div className="mb-4 grid grid-cols-2 gap-4">
               <KeyValues
                 rows={[
@@ -210,17 +211,17 @@ export default function SyncPage() {
             <ScheduleControls state={state} canManage={canManage} onQueued={setSelected} />
           </Panel>
 
-          <Panel title="Approval gate" icon={<Lock className="size-3.5" />} className="col-span-12 lg:col-span-5">
+          <Panel title={tr("Approval gate")} icon={<Lock className="size-3.5" />} className="col-span-12 lg:col-span-5">
             {state.gate.allowed ? (
               <div className="space-y-2">
-                <StatusText tone="ok">All conditions met</StatusText>
+                <StatusText tone="ok">{tr("All conditions met")}</StatusText>
                 <p className="text-sm text-zinc-400">
                   Source is {state.gate.synthetic ? "synthetic" : "approved real data"}; every record dataset has an active contract.
                 </p>
               </div>
             ) : (
               <div className="space-y-3">
-                <StatusText tone="warn">Synchronization is blocked</StatusText>
+                <StatusText tone="warn">{tr("Synchronization is blocked")}</StatusText>
                 <ul className="space-y-1.5 text-sm text-zinc-300">
                   {state.gate.reasons.map((r) => (
                     <li key={r} className="flex gap-2">
@@ -238,13 +239,13 @@ export default function SyncPage() {
           </Panel>
 
           <Panel
-            title="Run progress"
+            title={tr("Run progress")}
             icon={<Activity className="size-3.5" />}
             className="col-span-12"
             action={
               selected ? (
                 <button type="button" onClick={() => setSelected(null)} className="text-xs text-emerald-400 hover:underline">
-                  Follow latest run
+                  {tr("Follow latest run")}
                 </button>
               ) : null
             }
@@ -252,25 +253,25 @@ export default function SyncPage() {
             {shownRun ? (
               <RunProgress key={shownRun} runId={shownRun} worker={status.data?.worker.state} />
             ) : (
-              <p className="text-sm text-zinc-500">No run recorded yet.</p>
+              <p className="text-sm text-zinc-500">{tr("No run recorded yet.")}</p>
             )}
           </Panel>
-          <Panel title="Checkpoints" icon={<Table2 className="size-3.5" />} className="col-span-12">
+          <Panel title={tr("Checkpoints")} icon={<Table2 className="size-3.5" />} className="col-span-12">
             <QueryState isPending={states.isPending} error={states.error} />
             {states.data ? (
               <DTable
-                head={["Source", "Dataset", "Cursor", "Contract", "Records", "Last success", "Last error"]}
-                empty={states.data.length === 0 ? "No dataset has been synchronized yet." : undefined}
+                head={["Source", "Dataset", "Cursor", "Contract", "Records", "Last success", tr("Last error")]}
+                empty={states.data.length === 0 ? tr("No dataset has been synchronized yet.") : undefined}
               >
                 {states.data.map((row) => (
                   <tr key={`${row.source}-${row.dataset}`}>
                     <DTd>
-                      {row.source} {row.is_synthetic ? <Pill tone="info">synthetic</Pill> : null}
+                      {row.source} {row.is_synthetic ? <Pill tone="info">{tr("synthetic")}</Pill> : null}
                     </DTd>
                     <DTd className="font-mono text-xs">{row.dataset}</DTd>
                     <DTd className="font-mono text-xs">
                       {row.cursor ?? "start"}
-                      {row.pending ? <Pill tone="warn">import pending</Pill> : null}
+                      {row.pending ? <Pill tone="warn">{tr("import pending")}</Pill> : null}
                     </DTd>
                     <DTd className="font-mono text-xs">{row.contract_version ?? "—"}</DTd>
                     <DTd className="font-mono tabular-nums">{count(row.records_synced)}</DTd>
@@ -283,12 +284,12 @@ export default function SyncPage() {
           </Panel>
 
           <Panel
-            title="Job history"
+            title={tr("Job history")}
             icon={<History className="size-3.5" />}
             className="col-span-12"
             action={
               <Link href={`/desktop/logs/?component=${SYNC_KIND}`} className="text-xs text-emerald-400 hover:underline">
-                View logs
+                {tr("View logs")}
               </Link>
             }
           >
@@ -296,7 +297,7 @@ export default function SyncPage() {
             {jobs.data ? (
               <DTable
                 head={["Status", "Trigger", "Started", "Finished", "Imported", "Error"]}
-                empty={jobs.data.length === 0 ? "No run recorded yet." : undefined}
+                empty={jobs.data.length === 0 ? tr("No run recorded yet.") : undefined}
               >
                 {jobs.data.map((run) => {
                   const datasets = Array.isArray(run.result["datasets"])

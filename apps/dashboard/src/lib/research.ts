@@ -1,3 +1,4 @@
+import { tr } from "@/lib/i18n";
 export interface Project {
   id: string;
   organization_id: string;
@@ -49,12 +50,12 @@ export interface ProjectDetail {
 }
 
 export const ANALYSIS_TYPES = {
-  group_comparison: "Compare mean scores of two groups (Welch t-test)",
-  anova: "Compare mean scores across all groups (one-way ANOVA)",
-  proportion_comparison: "Compare correct-answer rates of two groups (z-test)",
-  trend_test: "Monthly trend of mean score (weighted regression)",
-  distribution: "Score distribution",
-  model_evaluation: "Snapshot of a model version's evaluation",
+  group_comparison: tr("Compare mean scores of two groups (Welch t-test)"),
+  anova: tr("Compare mean scores across all groups (one-way ANOVA)"),
+  proportion_comparison: tr("Compare correct-answer rates of two groups (z-test)"),
+  trend_test: tr("Monthly trend of mean score (weighted regression)"),
+  distribution: tr("Score distribution"),
+  model_evaluation: tr("Snapshot of a model version's evaluation"),
 } as const;
 
 export type AnalysisType = keyof typeof ANALYSIS_TYPES;

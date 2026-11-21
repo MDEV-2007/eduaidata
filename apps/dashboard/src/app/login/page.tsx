@@ -6,6 +6,7 @@ import { useState, type FormEvent } from "react";
 import { Alert, Button, Card, Input, Label } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { IS_DESKTOP } from "@/lib/routes";
+import { tr } from "@/lib/i18n";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -32,7 +33,7 @@ export default function LoginPage() {
       if (err instanceof ApiError && err.code === "mfa_required") {
         setNeedsOtp(true);
       } else {
-        setError(err instanceof ApiError ? err.message : "Unable to reach the server");
+        setError(err instanceof ApiError ? err.message: tr("Unable to reach the server"));
       }
     } finally {
       setPending(false);
@@ -44,12 +45,12 @@ export default function LoginPage() {
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           <p className="text-lg font-semibold tracking-tight text-white">EduIntelligence</p>
-          <p className="text-xs text-slate-400">Education Data &amp; AI Infrastructure</p>
+          <p className="text-xs text-slate-400">{tr("Education Data & AI Infrastructure")}</p>
         </div>
         <Card className="p-6">
           <form onSubmit={onSubmit} className="space-y-4" noValidate>
             <div>
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">{tr("Email")}</Label>
               <Input
                 id="email"
                 type="email"
@@ -61,7 +62,7 @@ export default function LoginPage() {
               />
             </div>
             <div>
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{tr("Password")}</Label>
               <Input
                 id="password"
                 type="password"
@@ -74,7 +75,7 @@ export default function LoginPage() {
             </div>
             {needsOtp ? (
               <div>
-                <Label htmlFor="otp">Authenticator code</Label>
+                <Label htmlFor="otp">{tr("Authenticator code")}</Label>
                 <Input
                   id="otp"
                   inputMode="numeric"
@@ -90,7 +91,7 @@ export default function LoginPage() {
             ) : null}
             {error ? <Alert>{error}</Alert> : null}
             <Button type="submit" className="w-full" disabled={pending}>
-              {pending ? "Signing in…" : needsOtp ? "Verify" : "Sign in"}
+              {pending ? tr("Signing in…") : needsOtp ? "Verify" : tr("Sign in")}
             </Button>
           </form>
         </Card>

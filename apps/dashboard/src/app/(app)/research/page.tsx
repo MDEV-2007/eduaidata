@@ -9,6 +9,7 @@ import { ApiError, api } from "@/lib/api";
 import type { Project } from "@/lib/research";
 import { can, formatDate, useMe } from "@/lib/session";
 import type { Organization } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 interface Catalog {
   dataset: string;
@@ -48,7 +49,7 @@ function NewProject({ organizations }: { organizations: Organization[] }) {
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-4">
       <div>
-        <Label htmlFor="r-org">Organization</Label>
+        <Label htmlFor="r-org">{tr("Organization")}</Label>
         <Select id="r-org" value={form.organization_id} onChange={set("organization_id")}>
           {organizations.map((o) => (
             <option key={o.id} value={o.id}>
@@ -58,23 +59,23 @@ function NewProject({ organizations }: { organizations: Organization[] }) {
         </Select>
       </div>
       <div>
-        <Label htmlFor="r-data">Data</Label>
+        <Label htmlFor="r-data">{tr("Data")}</Label>
         <Select id="r-data" value={form.synthetic} onChange={set("synthetic")}>
-          <option value="true">Synthetic</option>
-          <option value="false">Real</option>
+          <option value="true">{tr("Synthetic")}</option>
+          <option value="false">{tr("Real")}</option>
         </Select>
       </div>
       <div className="md:col-span-2">
-        <Label htmlFor="r-title">Title</Label>
+        <Label htmlFor="r-title">{tr("Title")}</Label>
         <Input id="r-title" value={form.title} onChange={set("title")} minLength={3} required />
       </div>
       <div className="md:col-span-4">
-        <Label htmlFor="r-question">Research question</Label>
+        <Label htmlFor="r-question">{tr("Research question")}</Label>
         <Textarea id="r-question" rows={2} value={form.research_question} onChange={set("research_question")} minLength={10} required />
       </div>
       <div>
         <Button type="submit" disabled={create.isPending}>
-          Create project
+          {tr("Create project")}
         </Button>
       </div>
       {create.error ? (
@@ -102,12 +103,12 @@ export default function ResearchPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-900">Research workspace</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Research workspace")}</h1>
       <Card>
-        <CardHeader title="Projects" description="Analyses are pinned to approved dataset versions and can be re-run to prove they reproduce." />
+        <CardHeader title={tr("Projects")} description={tr("Analyses are pinned to approved dataset versions and can be re-run to prove they reproduce.")} />
         {can(me, "dataset:export:request") ? <NewProject organizations={orgs.data ?? []} /> : null}
         <Table head={["Project", "Organization", "Created"]}>
-          {projects.data?.length === 0 ? <EmptyRow colSpan={3}>No research projects yet.</EmptyRow> : null}
+          {projects.data?.length === 0 ? <EmptyRow colSpan={3}>{tr("No research projects yet.")}</EmptyRow> : null}
           {projects.data?.map((p) => (
             <tr key={p.id}>
               <Td>
@@ -130,10 +131,10 @@ export default function ResearchPage() {
       </Card>
 
       <Card>
-        <CardHeader title="Dataset catalog" description={catalog.data?.description} />
+        <CardHeader title={tr("Dataset catalog")} description={catalog.data?.description} />
         <div className="flex gap-3 border-b border-slate-200 px-5 py-3">
           <div className="w-56">
-            <Label htmlFor="c-org">Organization</Label>
+            <Label htmlFor="c-org">{tr("Organization")}</Label>
             <Select id="c-org" value={catalogOrgId ?? ""} onChange={(e) => setCatalogOrg(e.target.value)}>
               {orgs.data?.map((o) => (
                 <option key={o.id} value={o.id}>
@@ -143,10 +144,10 @@ export default function ResearchPage() {
             </Select>
           </div>
           <div className="w-32">
-            <Label htmlFor="c-data">Data</Label>
+            <Label htmlFor="c-data">{tr("Data")}</Label>
             <Select id="c-data" value={catalogSynthetic} onChange={(e) => setCatalogSynthetic(e.target.value)}>
-              <option value="true">Synthetic</option>
-              <option value="false">Real</option>
+              <option value="true">{tr("Synthetic")}</option>
+              <option value="false">{tr("Real")}</option>
             </Select>
           </div>
         </div>
@@ -158,9 +159,9 @@ export default function ResearchPage() {
         {catalog.data ? (
           <div className="grid grid-cols-1 gap-6 px-5 py-4 lg:grid-cols-2">
             <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">Approved versions</p>
+              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-500">{tr("Approved versions")}</p>
               <Table head={["Version", "Cells", "Quality", "Approved"]}>
-                {catalog.data.approved_versions.length === 0 ? <EmptyRow colSpan={4}>None approved yet.</EmptyRow> : null}
+                {catalog.data.approved_versions.length === 0 ? <EmptyRow colSpan={4}>{tr("None approved yet.")}</EmptyRow> : null}
                 {catalog.data.approved_versions.map((v) => (
                   <tr key={v.id}>
                     <Td>v{v.version}</Td>

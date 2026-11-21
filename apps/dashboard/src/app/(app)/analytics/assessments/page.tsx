@@ -3,6 +3,7 @@
 import { DataStatus, Panel } from "@/components/analytics-chrome";
 import { EmptyRow, Table, Td } from "@/components/ui";
 import { type AssessmentRow, monthLabel, num, pct, useAnalytics, useAnalyticsFilters } from "@/lib/analytics";
+import { tr } from "@/lib/i18n";
 
 export default function AssessmentsPage() {
   const { filters } = useAnalyticsFilters();
@@ -11,15 +12,15 @@ export default function AssessmentsPage() {
 
   return (
     <div className="space-y-5">
-      <h1 className="text-xl font-semibold text-slate-900">Assessments</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Assessments")}</h1>
       <DataStatus envelope={assessments.data} exportView="assessments" />
       {assessments.data?.data ? (
         <Panel
-          title="Assessment comparison"
-          description="Difficulty index = mean score / 100 (higher is easier). Rows of one subject compare test versions."
+          title={tr("Assessment comparison")}
+          description={tr("Difficulty index = mean score / 100 (higher is easier). Rows of one subject compare test versions.")}
         >
           <Table head={["Assessment", "Subject", "Type", "Attempts", "Average", "Difficulty", "Spread (SD)", "Completion", "Avg. duration", "Period"]}>
-            {rows.length === 0 ? <EmptyRow colSpan={10}>No assessment has enough learners in this slice.</EmptyRow> : null}
+            {rows.length === 0 ? <EmptyRow colSpan={10}>{tr("No assessment has enough learners in this slice.")}</EmptyRow> : null}
             {rows.map((a) => (
               <tr key={a.assessment_id}>
                 <Td className="font-medium text-slate-900">{a.assessment}</Td>

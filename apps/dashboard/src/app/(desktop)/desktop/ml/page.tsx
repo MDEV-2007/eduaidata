@@ -8,6 +8,7 @@ import { api } from "@/lib/api";
 import { POLL_MS, localTime } from "@/lib/desktop";
 import { MODEL_TASK_LABEL, type ModelTask, type ModelVersion } from "@/lib/ml";
 import { detailHref } from "@/lib/routes";
+import { tr } from "@/lib/i18n";
 
 /** The model tasks implemented in apps/api/src/eduintel/modules/ml (ModelTask). */
 const CATALOG: { task: ModelTask; method: string; code: string; operations: string }[] = [
@@ -15,13 +16,13 @@ const CATALOG: { task: ModelTask; method: string; code: string; operations: stri
     task: "performance_prediction",
     method: "scikit-learn regression (gradient boosting / random forest) on earlier-attempt features, temporal split",
     code: "modules/ml/performance.py",
-    operations: "Train, review, deploy, predict",
+    operations: tr("Train, review, deploy, predict"),
   },
   {
     task: "question_calibration",
-    method: "Rasch 1PL item calibration, marginal maximum likelihood (EM)",
+    method: tr("Rasch 1PL item calibration, marginal maximum likelihood (EM)"),
     code: "modules/ml/irt.py",
-    operations: "Train, review, deploy, item difficulty and fit",
+    operations: tr("Train, review, deploy, item difficulty and fit"),
   },
 ];
 
@@ -43,11 +44,11 @@ export default function MlStudioPage() {
   return (
     <>
       <PageHeader
-        title="ML Studio"
-        subtitle="Models implemented in this repository and every trained version. Artifacts are stored in the object store and loaded only when a prediction needs them."
+        title={tr("ML Studio")}
+        subtitle={tr("Models implemented in this repository and every trained version. Artifacts are stored in the object store and loaded only when a prediction needs them.")}
         actions={
           <Link href="/ml/" className="text-sm text-emerald-400 hover:underline">
-            Train or review in the console
+            {tr("Train or review in the console")}
           </Link>
         }
       />
@@ -74,22 +75,22 @@ export default function MlStudioPage() {
             >
               <div className="mb-4 grid gap-1 text-sm text-zinc-400 md:grid-cols-3">
                 <p>
-                  <span className="text-zinc-500">Method · </span>
+                  <span className="text-zinc-500">{tr("Method ·")} </span>
                   {entry.method}
                 </p>
                 <p>
-                  <span className="text-zinc-500">Code · </span>
+                  <span className="text-zinc-500">{tr("Code ·")} </span>
                   <span className="font-mono text-xs">{entry.code}</span>
                 </p>
                 <p>
-                  <span className="text-zinc-500">Operations · </span>
+                  <span className="text-zinc-500">{tr("Operations ·")} </span>
                   {entry.operations}
                 </p>
               </div>
               {versions.data ? (
                 <DTable
                   head={["Version", "Algorithm", "Training", "Review", "Deployment", "Artifact", "Training data", "Code", "Last run"]}
-                  empty={rows.length === 0 ? "No version trained yet." : undefined}
+                  empty={rows.length === 0 ? tr("No version trained yet.") : undefined}
                 >
                   {rows.map((v) => (
                     <tr key={v.id}>
@@ -97,7 +98,7 @@ export default function MlStudioPage() {
                         <Link href={detailHref("/ml", v.id)} className="font-mono text-emerald-400 hover:underline">
                           v{v.version}
                         </Link>{" "}
-                        {v.is_synthetic ? <Pill tone="info">synthetic</Pill> : null}
+                        {v.is_synthetic ? <Pill tone="info">{tr("synthetic")}</Pill> : null}
                       </DTd>
                       <DTd className="font-mono text-xs">{v.algorithm ?? "—"}</DTd>
                       <DTd>

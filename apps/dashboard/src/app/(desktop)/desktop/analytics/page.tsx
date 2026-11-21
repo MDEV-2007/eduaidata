@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { PageHeader, Panel } from "@/components/desktop/kit";
 import { can, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 /**
  * Entry points to the analytics already implemented in this repository. No figure is
@@ -11,45 +12,45 @@ import { can, useMe } from "@/lib/session";
  */
 const CAPABILITIES = [
   {
-    title: "Assessment analytics",
+    title: tr("Assessment analytics"),
     href: "/analytics/assessments/",
-    text: "Average score, difficulty index and completion rate per test version, from gold cells with the minimum cell size applied.",
+    text: tr("Average score, difficulty index and completion rate per test version, from gold cells with the minimum cell size applied."),
     code: "modules/analytics",
   },
   {
-    title: "Question-level analytics",
+    title: tr("Question-level analytics"),
     href: "/analytics/questions/",
-    text: "Per-question correct rate, item–total discrimination, approximate response time and Rasch difficulty from the deployed calibration.",
+    text: tr("Per-question correct rate, item–total discrimination, approximate response time and Rasch difficulty from the deployed calibration."),
     code: "modules/analytics",
   },
   {
-    title: "Psychometrics · Rasch calibration",
+    title: tr("Psychometrics · Rasch calibration"),
     href: "/desktop/ml/",
-    text: "Rasch 1PL item difficulty with standard errors and infit/outfit statistics, trained and reviewed as model versions.",
+    text: tr("Rasch 1PL item difficulty with standard errors and infit/outfit statistics, trained and reviewed as model versions."),
     code: "modules/ml/irt.py",
   },
   {
-    title: "Subjects and topics",
+    title: tr("Subjects and topics"),
     href: "/analytics/subjects/",
-    text: "Average score by subject, correct rate by topic (weakest first) and the most common mistakes per topic.",
+    text: tr("Average score by subject, correct rate by topic (weakest first) and the most common mistakes per topic."),
     code: "modules/analytics",
   },
   {
-    title: "Research pipelines",
+    title: tr("Research pipelines"),
     href: "/research/",
-    text: "Research projects with Welch t-test, one-way ANOVA, two-proportion z-test and weighted trend, plus approved exports.",
+    text: tr("Research projects with Welch t-test, one-way ANOVA, two-proportion z-test and weighted trend, plus approved exports."),
     code: "modules/research/stats.py",
   },
   {
-    title: "Analytics Assistant",
+    title: tr("Analytics Assistant"),
     href: "/analytics/assistant/",
-    text: "Deterministic question answering over the semantic metric registry; no language-model provider.",
+    text: tr("Deterministic question answering over the semantic metric registry; no language-model provider."),
     code: "modules/assistant",
   },
   {
-    title: "Data quality",
+    title: tr("Data quality"),
     href: "/desktop/data/",
-    text: "Source quality status, import reject rates and dataset quality scores.",
+    text: tr("Source quality status, import reject rates and dataset quality scores."),
     code: "modules/ingestion/validation.py",
   },
 ];
@@ -60,11 +61,11 @@ export default function AnalyticsHubPage() {
   return (
     <>
       <PageHeader
-        title="Analytics"
-        subtitle="Research-grade analytics built into the platform. Student-facing IlmIldizi dashboards are intentionally not duplicated here."
+        title={tr("Analytics")}
+        subtitle={tr("Research-grade analytics built into the platform. Student-facing IlmIldizi dashboards are intentionally not duplicated here.")}
       />
       {!allowed ? (
-        <p className="text-sm text-zinc-500">Your role does not include analytics access (gold:read).</p>
+        <p className="text-sm text-zinc-500">{tr("Your role does not include analytics access (gold:read).")}</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {CAPABILITIES.map((c) => (

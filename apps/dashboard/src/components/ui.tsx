@@ -9,6 +9,7 @@ import type {
   SelectHTMLAttributes,
   TextareaHTMLAttributes,
 } from "react";
+import { tr } from "@/lib/i18n";
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
@@ -168,7 +169,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
 export function SyntheticBadge() {
   return (
     <span className="inline-flex items-center rounded border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700">
-      Synthetic
+      {tr("Synthetic")}
     </span>
   );
 }

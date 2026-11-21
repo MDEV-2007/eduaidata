@@ -27,6 +27,7 @@ import {
   useJobDetail,
 } from "@/lib/desktop";
 import { MODEL_TASK_LABEL, type ModelTask } from "@/lib/ml";
+import { tr } from "@/lib/i18n";
 
 /** The step an active run is on, from its progress events. */
 function CurrentStep({ runId }: { runId: string }) {
@@ -55,20 +56,20 @@ export default function OverviewPage() {
   return (
     <>
       <PageHeader
-        title="Overview"
-        subtitle={s ? `Updated ${localTime(s.generated_at)} · API ${s.version}` : "Live state of the local platform"}
+        title={tr("Overview")}
+        subtitle={s ? `Updated ${localTime(s.generated_at)} · API ${s.version}` : tr("Live state of the local platform")}
       />
       <QueryState isPending={status.isPending} error={status.error} />
       {s ? (
         <div className="grid grid-cols-12 gap-4">
-          <Panel title="Worker" icon={<Cpu className="size-3.5" />} className="col-span-12 lg:col-span-4">
+          <Panel title={tr("Worker")} icon={<Cpu className="size-3.5" />} className="col-span-12 lg:col-span-4">
             <div className="space-y-3">
               <StatusText
                 tone={
                   s.worker.state === "running" ? "ok" : s.worker.state === "unknown" ? "idle" : "bad"
                 }
               >
-                {s.worker.state === "unknown" ? "No heartbeat recorded yet" : s.worker.state}
+                {s.worker.state === "unknown" ? tr("No heartbeat recorded yet") : s.worker.state}
               </StatusText>
               <KeyValues
                 rows={[
@@ -80,7 +81,7 @@ export default function OverviewPage() {
             </div>
           </Panel>
 
-          <Panel title="Databases" icon={<Database className="size-3.5" />} className="col-span-12 lg:col-span-4">
+          <Panel title={tr("Databases")} icon={<Database className="size-3.5" />} className="col-span-12 lg:col-span-4">
             <div className="space-y-2">
               {(
                 [
@@ -99,7 +100,7 @@ export default function OverviewPage() {
             </div>
           </Panel>
 
-          <Panel title="Machine" icon={<HardDrive className="size-3.5" />} className="col-span-12 lg:col-span-4">
+          <Panel title={tr("Machine")} icon={<HardDrive className="size-3.5" />} className="col-span-12 lg:col-span-4">
             {host.data ? (
               <div className="grid grid-cols-2 gap-4">
                 <Stat
@@ -108,36 +109,36 @@ export default function OverviewPage() {
                   hint={`${host.data.cpuCount} threads`}
                 />
                 <Stat
-                  label="Memory free"
+                  label={tr("Memory free")}
                   value={bytes(host.data.memoryFreeBytes)}
                   hint={`of ${bytes(host.data.memoryTotalBytes)}`}
                 />
                 <Stat
-                  label="Disk free"
+                  label={tr("Disk free")}
                   value={host.data.disk ? bytes(host.data.disk.freeBytes) : "—"}
                   hint={host.data.disk ? `of ${bytes(host.data.disk.totalBytes)}` : undefined}
                 />
-                <Stat label="PostgreSQL size" value={bytes(s.services.postgres.bytes)} />
+                <Stat label={tr("PostgreSQL size")} value={bytes(s.services.postgres.bytes)} />
               </div>
             ) : (
-              <p className="text-sm text-zinc-500">Machine metrics are available in the desktop app.</p>
+              <p className="text-sm text-zinc-500">{tr("Machine metrics are available in the desktop app.")}</p>
             )}
           </Panel>
 
           <Panel
-            title="Synchronization"
+            title={tr("Synchronization")}
             icon={<RefreshCw className="size-3.5" />}
             className="col-span-12 lg:col-span-8"
             action={
               <Link href="/desktop/sync/" className="text-xs text-emerald-400 hover:underline">
-                Open
+                {tr("Open")}
               </Link>
             }
           >
             <div className="grid grid-cols-2 gap-5 md:grid-cols-4">
-              <Stat label="Last successful sync" value={relative(s.sync.last_success_at)} hint={localTime(s.sync.last_success_at)} />
+              <Stat label={tr("Last successful sync")} value={relative(s.sync.last_success_at)} hint={localTime(s.sync.last_success_at)} />
               <Stat
-                label="Next scheduled"
+                label={tr("Next scheduled")}
                 value={
                   !sync
                     ? "—"
@@ -149,9 +150,9 @@ export default function OverviewPage() {
                 }
                 hint={sync?.enabled && !sync.paused ? localTime(sync.next_run_at) : undefined}
               />
-              <Stat label="Records imported" value={count(s.sync.records_synced)} hint={`${s.sync.datasets} dataset checkpoints`} />
+              <Stat label={tr("Records imported")} value={count(s.sync.records_synced)} hint={`${s.sync.datasets} dataset checkpoints`} />
               <Stat
-                label="Source"
+                label={tr("Source")}
                 value={s.sync.source ? s.sync.source.name : "not configured"}
                 hint={SYNC_MODE[s.sync.mode].label}
               />
@@ -166,9 +167,9 @@ export default function OverviewPage() {
             ) : null}
           </Panel>
 
-          <Panel title="Current job" icon={<CalendarClock className="size-3.5" />} className="col-span-12 lg:col-span-4">
+          <Panel title={tr("Current job")} icon={<CalendarClock className="size-3.5" />} className="col-span-12 lg:col-span-4">
             {s.jobs.active.length === 0 ? (
-              <p className="text-sm text-zinc-500">No job is running.</p>
+              <p className="text-sm text-zinc-500">{tr("No job is running.")}</p>
             ) : (
               <ul className="space-y-2">
                 {s.jobs.active.map((run) => (
@@ -187,7 +188,7 @@ export default function OverviewPage() {
             )}
           </Panel>
 
-          <Panel title="Last error" icon={<AlertTriangle className="size-3.5" />} className="col-span-12 lg:col-span-6">
+          <Panel title={tr("Last error")} icon={<AlertTriangle className="size-3.5" />} className="col-span-12 lg:col-span-6">
             {s.jobs.last_failure || s.sync.last_error ? (
               <div className="space-y-3 text-sm">
                 {s.jobs.last_failure ? (
@@ -210,13 +211,13 @@ export default function OverviewPage() {
                 ) : null}
               </div>
             ) : (
-              <p className="text-sm text-zinc-500">No failed job recorded.</p>
+              <p className="text-sm text-zinc-500">{tr("No failed job recorded.")}</p>
             )}
           </Panel>
 
-          <Panel title="ML engine" icon={<BrainCircuit className="size-3.5" />} className="col-span-12 lg:col-span-6">
+          <Panel title={tr("ML engine")} icon={<BrainCircuit className="size-3.5" />} className="col-span-12 lg:col-span-6">
             {Object.keys(s.ml.tasks).length === 0 ? (
-              <p className="text-sm text-zinc-500">No model versions trained yet.</p>
+              <p className="text-sm text-zinc-500">{tr("No model versions trained yet.")}</p>
             ) : (
               <div className="space-y-2">
                 {Object.entries(s.ml.tasks).map(([task, t]) => (

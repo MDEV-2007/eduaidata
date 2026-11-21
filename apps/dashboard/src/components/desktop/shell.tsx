@@ -23,16 +23,17 @@ import { ApiError, api } from "@/lib/api";
 import { isConnectivityError } from "@/lib/connection";
 import { useDesktopStatus } from "@/lib/desktop";
 import { formatRole, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 const NAV = [
-  { href: "/desktop/", label: "Overview", icon: LayoutDashboard },
-  { href: "/desktop/data/", label: "Data Center", icon: Database },
-  { href: "/desktop/sync/", label: "Synchronization", icon: RefreshCw },
-  { href: "/desktop/ml/", label: "ML Studio", icon: BrainCircuit },
-  { href: "/desktop/analytics/", label: "Analytics", icon: BarChart3 },
-  { href: "/desktop/system/", label: "System Monitor", icon: Activity },
-  { href: "/desktop/logs/", label: "Logs", icon: FileText },
-  { href: "/desktop/settings/", label: "Settings", icon: Settings },
+  { href: "/desktop/", label: tr("Overview"), icon: LayoutDashboard },
+  { href: "/desktop/data/", label: tr("Data Center"), icon: Database },
+  { href: "/desktop/sync/", label: tr("Synchronization"), icon: RefreshCw },
+  { href: "/desktop/ml/", label: tr("ML Studio"), icon: BrainCircuit },
+  { href: "/desktop/analytics/", label: tr("Analytics"), icon: BarChart3 },
+  { href: "/desktop/system/", label: tr("System Monitor"), icon: Activity },
+  { href: "/desktop/logs/", label: tr("Logs"), icon: FileText },
+  { href: "/desktop/settings/", label: tr("Settings"), icon: Settings },
 ] as const;
 
 function normalize(path: string): string {
@@ -53,9 +54,9 @@ function WorkerBadge() {
           : "idle";
   const label = status.error
     ? isConnectivityError(status.error)
-      ? "Reconnecting…"
-      : "API error"
-    : state ? `Worker ${state}` : "Checking…";
+      ? tr("Reconnecting…")
+      : tr("API error")
+    : state ? `Worker ${state}` : tr("Checking…");
   return (
     <span className="inline-flex items-center gap-2 text-xs text-zinc-400">
       <Dot tone={tone} />
@@ -87,7 +88,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
   // A refetch of a query without data goes back to "pending"; once it has failed, keep the
   // connection screen (and its reconnect loop) mounted instead of flashing "Loading".
   if (unauthenticated || (isPending && errorUpdateCount === 0)) {
-    return <div className="p-8 text-sm text-zinc-500">Loading…</div>;
+    return <div className="p-8 text-sm text-zinc-500">{tr("Loading…")}</div>;
   }
   if (!me) {
     return <ConnectionScreen error={error} retry={refetch} />;
@@ -100,9 +101,9 @@ export function DesktopShell({ children }: { children: ReactNode }) {
       <aside className="flex w-56 shrink-0 flex-col border-r border-white/[0.06] bg-zinc-950">
         <div className="px-4 pb-4 pt-5">
           <p className="text-sm font-semibold tracking-tight text-zinc-50">EduIntelligence</p>
-          <p className="text-[11px] text-zinc-500">Intelligence Workstation</p>
+          <p className="text-[11px] text-zinc-500">{tr("Intelligence Workstation")}</p>
         </div>
-        <nav className="flex-1 space-y-0.5 px-2" aria-label="Workstation">
+        <nav className="flex-1 space-y-0.5 px-2" aria-label={tr("Workstation")}>
           {NAV.map(({ href, label, icon: Icon }) => {
             const active = href === "/desktop/" ? pathname === href : pathname.startsWith(href);
             return (
@@ -128,7 +129,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
               className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-zinc-500 hover:bg-white/[0.04] hover:text-zinc-300"
             >
               <SquareArrowOutUpRight className="size-4" />
-              Platform console
+              {tr("Platform console")}
             </Link>
           </div>
         </nav>
@@ -140,7 +141,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
         <header className="flex h-12 shrink-0 items-center justify-end gap-4 border-b border-white/[0.06] px-6">
           <div className="text-right leading-tight">
             <p className="text-sm text-zinc-200">{me.user.display_name}</p>
-            <p className="text-[11px] text-zinc-500">{roles.join(", ") || "No roles"}</p>
+            <p className="text-[11px] text-zinc-500">{roles.join(", ") || tr("No roles")}</p>
           </div>
           <button
             type="button"
@@ -148,7 +149,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
             className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200"
           >
             <LogOut className="size-3.5" />
-            Sign out
+            {tr("Sign out")}
           </button>
         </header>
         <main className="flex-1 overflow-y-auto px-6 py-6">
@@ -159,7 +160,7 @@ export function DesktopShell({ children }: { children: ReactNode }) {
                 Your role has privileged access, so its permissions stay disabled until you enroll an
                 authenticator app.{" "}
                 <Link href="/" className="underline">
-                  Enroll in the platform console
+                  {tr("Enroll in the platform console")}
                 </Link>
               </Notice>
             </div>

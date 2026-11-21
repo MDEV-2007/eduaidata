@@ -14,6 +14,7 @@ import { ApiError } from "@/lib/api";
 import { diagnose, isConnectivityError, useNow, useReconnect } from "@/lib/connection";
 import { bridge, localTime, useDesktopStatus, useStack } from "@/lib/desktop";
 import { ME_KEY } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 function Countdown({ nextAt, attempt }: { nextAt: number | null; attempt: number }) {
   const now = useNow(nextAt !== null);
@@ -21,7 +22,7 @@ function Countdown({ nextAt, attempt }: { nextAt: number | null; attempt: number
   return (
     <span className="text-xs text-zinc-500">
       {attempt > 0 ? `Attempt ${attempt} failed. ` : ""}
-      {seconds === null ? "" : seconds === 0 ? "Retrying…" : `Next attempt in ${seconds}s.`}
+      {seconds === null ? "" : seconds === 0 ? tr("Retrying…") : `Next attempt in ${seconds}s.`}
     </span>
   );
 }
@@ -36,8 +37,8 @@ export function ConnectionScreen({ error, retry }: { error: unknown; retry: () =
   const diagnosis = error == null || isConnectivityError(error)
     ? diagnose(stack.data)
     : {
-        title: "The local API answered with an error",
-        detail: error instanceof Error ? error.message : "Unknown error.",
+        title: tr("The local API answered with an error"),
+        detail: error instanceof Error ? error.message: tr("Unknown error."),
       };
   return (
     <div className="flex h-screen items-center justify-center p-8">
@@ -50,7 +51,7 @@ export function ConnectionScreen({ error, retry }: { error: unknown; retry: () =
         <div className="flex items-center justify-between gap-3">
           <Countdown nextAt={reconnect.nextAt} attempt={reconnect.attempt} />
           <DButton onClick={reconnect.retryNow}>
-            <RefreshCw className="size-3.5" /> Retry now
+            <RefreshCw className="size-3.5" /> {tr("Retry now")}
           </DButton>
         </div>
         {bridge() ? (
@@ -64,9 +65,9 @@ export function ConnectionScreen({ error, retry }: { error: unknown; retry: () =
 }
 
 const SERVICE_DOWN: Record<string, string> = {
-  postgres: "PostgreSQL is not reachable. Nothing can be read or recorded until it is back.",
-  clickhouse: "ClickHouse is not reachable. Imports and analytics wait until it is back.",
-  redis: "Redis is not reachable. The worker cannot receive jobs; manual runs stay queued.",
+  postgres: tr("PostgreSQL is not reachable. Nothing can be read or recorded until it is back."),
+  clickhouse: tr("ClickHouse is not reachable. Imports and analytics wait until it is back."),
+  redis: tr("Redis is not reachable. The worker cannot receive jobs; manual runs stay queued."),
 };
 
 /** Banner above every workstation page: lost connection, API errors, unhealthy services. */
@@ -114,7 +115,7 @@ export function ConnectionBanner() {
               <Countdown nextAt={reconnect.nextAt} attempt={reconnect.attempt} />
             </span>
             <DButton onClick={reconnect.retryNow}>
-              <RefreshCw className="size-3.5" /> Retry now
+              <RefreshCw className="size-3.5" /> {tr("Retry now")}
             </DButton>
           </div>
         </Notice>
@@ -125,7 +126,7 @@ export function ConnectionBanner() {
     return (
       <div className="mb-4">
         <Notice tone="bad">
-          The local API answered with an error: {status.error instanceof Error ? status.error.message : "unknown error"}.
+          The local API answered with an error: {status.error instanceof Error ? status.error.message: tr("unknown error")}.
         </Notice>
       </div>
     );

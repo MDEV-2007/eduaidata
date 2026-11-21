@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Input, Label, Select,
 import { ApiError, api } from "@/lib/api";
 import { type Calibration, type ModelVersion, MODEL_TASK_LABEL, statusTone } from "@/lib/ml";
 import { can, formatDate, useMe } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 type Metrics = Record<string, number>;
 interface BiasRow {
@@ -49,7 +50,7 @@ function BiasTable({ bias }: { bias: Record<string, BiasRow[] | boolean> }) {
             <Td>{r.group}</Td>
             <Td className="tabular-nums">{r.n}</Td>
             <Td className="tabular-nums">{r.mae}</Td>
-            <Td>{r.flag ? <Badge tone="danger">disparity</Badge> : "—"}</Td>
+            <Td>{r.flag ? <Badge tone="danger">{tr("disparity")}</Badge> : "—"}</Td>
           </tr>
         )),
       )}
@@ -115,9 +116,9 @@ function PredictForm({ model }: { model: ModelVersion }) {
       </p>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <div>
-          <Label htmlFor="p-subject">Subject</Label>
+          <Label htmlFor="p-subject">{tr("Subject")}</Label>
           <Select id="p-subject" value={form.subject_id} onChange={set("subject_id")} required>
-            <option value="">Select…</option>
+            <option value="">{tr("Select…")}</option>
             {subjects.data?.data?.subjects.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
@@ -126,7 +127,7 @@ function PredictForm({ model }: { model: ModelVersion }) {
           </Select>
         </div>
         <div>
-          <Label htmlFor="p-type">Assessment type</Label>
+          <Label htmlFor="p-type">{tr("Assessment type")}</Label>
           <Select id="p-type" value={form.assessment_type} onChange={set("assessment_type")}>
             {["practice", "mock", "exam", "diagnostic", "other"].map((t) => (
               <option key={t} value={t}>
@@ -143,11 +144,11 @@ function PredictForm({ model }: { model: ModelVersion }) {
         ))}
       </div>
       <Button type="submit" disabled={predict.isPending || !form.subject_id}>
-        Predict
+        {tr("Predict")}
       </Button>
       {predict.data ? (
         <p className="text-sm text-slate-700">
-          Predicted score <strong className="text-slate-900">{predict.data.predicted_score}</strong>
+          {tr("Predicted score")} <strong className="text-slate-900">{predict.data.predicted_score}</strong>
           {predict.data.interval_80 ? ` (80% range ${predict.data.interval_80[0]}–${predict.data.interval_80[1]})` : ""}
         </p>
       ) : null}
@@ -178,7 +179,7 @@ export default function ModelDetailPage() {
   });
 
   if (model.error) return <Alert>{(model.error as ApiError).message}</Alert>;
-  if (!m) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (!m) return <p className="text-sm text-slate-500">{tr("Loading…")}</p>;
   const evaluation = m.evaluation;
   const canApprove = can(me, "model:approve");
 
@@ -186,7 +187,7 @@ export default function ModelDetailPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/ml" className="text-sm text-slate-500 hover:underline">
-          ← AI models
+          {tr("← AI models")}
         </Link>
         <h1 className="text-xl font-semibold text-slate-900">
           {MODEL_TASK_LABEL[m.task]} v{m.version}
@@ -199,22 +200,22 @@ export default function ModelDetailPage() {
 
       <Card>
         <CardHeader
-          title="Version"
+          title={tr("Version")}
           action={
             canApprove ? (
               <span className="flex gap-2">
                 {m.approval_status === "pending_review" ? (
                   <>
                     <Button variant="secondary" onClick={() => action.mutate("approve")}>
-                      Approve
+                      {tr("Approve")}
                     </Button>
                     <Button variant="ghost" onClick={() => action.mutate("reject")}>
-                      Reject
+                      {tr("Reject")}
                     </Button>
                   </>
                 ) : null}
                 {m.approval_status === "approved" && m.deployment_status !== "deployed" ? (
-                  <Button onClick={() => action.mutate("deploy")}>Deploy</Button>
+                  <Button onClick={() => action.mutate("deploy")}>{tr("Deploy")}</Button>
                 ) : null}
               </span>
             ) : null
@@ -253,22 +254,22 @@ export default function ModelDetailPage() {
         <>
           <Card>
             <CardHeader
-              title="Evaluation on the held-out month"
-              description={`Temporal split: test month ${String((evaluation.split as { test_month?: string } | undefined)?.test_month ?? "—")}. ${evaluation.beats_baseline ? "Beats the baseline." : "Does NOT beat the baseline."}`}
+              title={tr("Evaluation on the held-out month")}
+              description={`Temporal split: test month ${String((evaluation.split as { test_month?: string } | undefined)?.test_month ?? "—")}. ${evaluation.beats_baseline ? tr("Beats the baseline.") : tr("Does NOT beat the baseline.")}`}
             />
             <MetricsTable evaluation={evaluation} metrics={m.metrics} />
           </Card>
           <Card>
-            <CardHeader title="Subgroup error (bias check)" description="Groups with MAE above 1.25 × overall are flagged and block approval." />
+            <CardHeader title={tr("Subgroup error (bias check)")} description={tr("Groups with MAE above 1.25 × overall are flagged and block approval.")} />
             <BiasTable bias={(evaluation.bias ?? {}) as Record<string, BiasRow[] | boolean>} />
           </Card>
           <Card>
-            <CardHeader title="Leakage checks" />
+            <CardHeader title={tr("Leakage checks")} />
             <pre className="overflow-x-auto px-5 py-4 text-xs text-slate-700">{JSON.stringify(evaluation.leakage_checks, null, 2)}</pre>
           </Card>
           {m.deployment_status === "deployed" ? (
             <Card>
-              <CardHeader title="Scenario prediction" />
+              <CardHeader title={tr("Scenario prediction")} />
               <div className="px-5 py-4">
                 <PredictForm model={m} />
               </div>
@@ -280,7 +281,7 @@ export default function ModelDetailPage() {
       {m.task === "question_calibration" && m.training_status === "trained" ? (
         <>
           <Card>
-            <CardHeader title="Calibration by subject" description="EAP reliability; items with infit/outfit outside 0.7–1.3 are misfits." />
+            <CardHeader title={tr("Calibration by subject")} description={tr("EAP reliability; items with infit/outfit outside 0.7–1.3 are misfits.")} />
             <Table head={["Subject", "Status", "Attempts", "Items", "Reliability", "Misfit items", "Converged"]}>
               {Object.entries((evaluation.subjects ?? {}) as Record<string, Record<string, unknown>>).map(([subject, s]) => (
                 <tr key={subject}>
@@ -296,9 +297,9 @@ export default function ModelDetailPage() {
             </Table>
           </Card>
           <Card>
-            <CardHeader title="Item parameters" description="Difficulty b on the logit scale (higher = harder). Item names appear in Analytics → Questions." />
+            <CardHeader title={tr("Item parameters")} description={tr("Difficulty b on the logit scale (higher = harder). Item names appear in Analytics → Questions.")} />
             <Table head={["Question", "Difficulty", "SE", "Infit", "Outfit", "Responses"]}>
-              {calibrations.data?.length === 0 ? <EmptyRow colSpan={6}>No items.</EmptyRow> : null}
+              {calibrations.data?.length === 0 ? <EmptyRow colSpan={6}>{tr("No items.")}</EmptyRow> : null}
               {calibrations.data?.slice(0, 60).map((c) => (
                 <tr key={c.question_id}>
                   <Td className="font-mono text-xs">{c.question_id.slice(0, 8)}</Td>

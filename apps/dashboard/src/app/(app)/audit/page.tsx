@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Table, Td } from "@/c
 import { ApiError, api } from "@/lib/api";
 import { formatDate } from "@/lib/session";
 import type { AuditPage } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 const OUTCOME_TONE = { success: "success", denied: "danger", failure: "warning" } as const;
 
@@ -19,17 +20,17 @@ export default function AuditPageView() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-900">Audit Logs</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Audit Logs")}</h1>
       <Card>
-        <CardHeader title="Events" description="Append-only record of security-relevant actions, newest first." />
+        <CardHeader title={tr("Events")} description={tr("Append-only record of security-relevant actions, newest first.")} />
         {query.error ? (
           <div className="p-5">
             <Alert>{(query.error as ApiError).message}</Alert>
           </div>
         ) : (
           <Table head={["Time", "Action", "Outcome", "Actor", "Resource", "Request"]}>
-            {query.isPending ? <EmptyRow colSpan={6}>Loading…</EmptyRow> : null}
-            {!query.isPending && rows.length === 0 ? <EmptyRow colSpan={6}>No events.</EmptyRow> : null}
+            {query.isPending ? <EmptyRow colSpan={6}>{tr("Loading…")}</EmptyRow> : null}
+            {!query.isPending && rows.length === 0 ? <EmptyRow colSpan={6}>{tr("No events.")}</EmptyRow> : null}
             {rows.map((e) => (
               <tr key={e.id}>
                 <Td className="whitespace-nowrap">{formatDate(e.occurred_at)}</Td>
@@ -52,7 +53,7 @@ export default function AuditPageView() {
         {query.hasNextPage ? (
           <div className="border-t border-slate-200 px-5 py-3">
             <Button variant="secondary" onClick={() => query.fetchNextPage()} disabled={query.isFetchingNextPage}>
-              Load older
+              {tr("Load older")}
             </Button>
           </div>
         ) : null}

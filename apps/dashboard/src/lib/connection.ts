@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import type { StackStatus } from "@/lib/desktop";
+import { tr } from "@/lib/i18n";
 
 /** True when the request never reached a working API (as opposed to a 4xx/500 answer). */
 export function isConnectivityError(error: unknown): boolean {
@@ -28,7 +29,7 @@ export interface Diagnosis {
 }
 
 const STACK_HINT =
-  "Start it in the stack folder: docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d";
+  tr("Start it in the stack folder: docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d");
 
 /**
  * Most likely reason the API is unreachable, from the Electron view of the Docker stack.
@@ -38,19 +39,19 @@ export function diagnose(stack: StackStatus | undefined): Diagnosis {
   if (stack && !stack.available) {
     if (stack.error === "stack_not_configured") {
       return {
-        title: "The stack folder is not configured",
-        detail: "The desktop app does not know where the EduIntelligence Docker stack is installed.",
+        title: tr("The stack folder is not configured"),
+        detail: tr("The desktop app does not know where the EduIntelligence Docker stack is installed."),
       };
     }
     return {
-      title: "Docker is not running",
-      detail: "Docker Desktop is not running or not reachable. Start Docker Desktop; the app reconnects by itself.",
+      title: tr("Docker is not running"),
+      detail: tr("Docker Desktop is not running or not reachable. Start Docker Desktop; the app reconnects by itself."),
     };
   }
   if (stack?.available) {
     const service = (name: string) => stack.services.find((s) => s.service === name);
     if (stack.services.length === 0) {
-      return { title: "The EduIntelligence stack is not started", detail: STACK_HINT };
+      return { title: tr("The EduIntelligence stack is not started"), detail: STACK_HINT };
     }
     for (const name of ["postgres", "api", "nginx"]) {
       const s = service(name);
@@ -59,7 +60,7 @@ export function diagnose(stack: StackStatus | undefined): Diagnosis {
         return { title: `The ${name} container is ${s.state}`, detail: STACK_HINT };
       }
       if (s.health === "starting") {
-        return { title: `The ${name} container is starting`, detail: "This usually takes under a minute." };
+        return { title: `The ${name} container is starting`, detail: tr("This usually takes under a minute.") };
       }
       if (s.health === "unhealthy") {
         return {
@@ -70,8 +71,8 @@ export function diagnose(stack: StackStatus | undefined): Diagnosis {
     }
   }
   return {
-    title: "The local EduIntelligence API is not reachable",
-    detail: "Check that Docker Desktop and the EduIntelligence stack are running.",
+    title: tr("The local EduIntelligence API is not reachable"),
+    detail: tr("Check that Docker Desktop and the EduIntelligence stack are running."),
   };
 }
 

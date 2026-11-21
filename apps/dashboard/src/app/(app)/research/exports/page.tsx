@@ -5,6 +5,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Table, Td } from "@/c
 import { ApiError, api } from "@/lib/api";
 import type { ExportRequest } from "@/lib/research";
 import { formatDate } from "@/lib/session";
+import { tr } from "@/lib/i18n";
 
 const KEY = ["research-exports"] as const;
 
@@ -19,11 +20,11 @@ export default function ExportReviewPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-900">Export requests</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Export requests")}</h1>
       <Card>
         <CardHeader
-          title="Review queue"
-          description="You cannot approve your own request. Approved exports contain non-suppressed gold cells only."
+          title={tr("Review queue")}
+          description={tr("You cannot approve your own request. Approved exports contain non-suppressed gold cells only.")}
         />
         {exports.error ? (
           <div className="p-5">
@@ -31,7 +32,7 @@ export default function ExportReviewPage() {
           </div>
         ) : (
           <Table head={["Requested", "Table", "Format", "Justification", "Status", ""]}>
-            {exports.data?.length === 0 ? <EmptyRow colSpan={6}>No export requests.</EmptyRow> : null}
+            {exports.data?.length === 0 ? <EmptyRow colSpan={6}>{tr("No export requests.")}</EmptyRow> : null}
             {exports.data?.map((e) => (
               <tr key={e.id}>
                 <Td className="whitespace-nowrap">{formatDate(e.created_at)}</Td>
@@ -45,10 +46,10 @@ export default function ExportReviewPage() {
                   {e.status === "pending" ? (
                     <span className="inline-flex gap-2">
                       <Button variant="secondary" onClick={() => review.mutate({ id: e.id, approve: true })} disabled={review.isPending}>
-                        Approve
+                        {tr("Approve")}
                       </Button>
                       <Button variant="ghost" onClick={() => review.mutate({ id: e.id, approve: false })} disabled={review.isPending}>
-                        Reject
+                        {tr("Reject")}
                       </Button>
                     </span>
                   ) : null}

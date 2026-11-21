@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, CardHeader, EmptyRow, Input, Label, Select,
 import { ApiError, api } from "@/lib/api";
 import { formatDate } from "@/lib/session";
 import type { Organization } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 interface ApiKey {
   id: string;
@@ -34,23 +35,23 @@ const SCOPES = ["analytics:read", "datasets:read", "models:predict"] as const;
 const KEY = ["api-keys"] as const;
 
 function keyState(k: ApiKey): { label: string; tone: "success" | "warning" | "danger" | "neutral" } {
-  if (k.revoked_at) return { label: "revoked", tone: "danger" };
-  if (k.expires_at && new Date(k.expires_at) < new Date()) return { label: "expired", tone: "neutral" };
-  if (k.expires_at && new Date(k.expires_at).getTime() - Date.now() < 2 * 86_400_000) return { label: "expiring", tone: "warning" };
-  return { label: "active", tone: "success" };
+  if (k.revoked_at) return { label: tr("revoked"), tone: "danger" };
+  if (k.expires_at && new Date(k.expires_at) < new Date()) return { label: tr("expired"), tone: "neutral" };
+  if (k.expires_at && new Date(k.expires_at).getTime() - Date.now() < 2 * 86_400_000) return { label: tr("expiring"), tone: "warning" };
+  return { label: tr("active"), tone: "success" };
 }
 
 function IssuedSecret({ secret, onDone }: { secret: string; onDone: () => void }) {
   return (
     <div className="space-y-2 border-b border-amber-200 bg-amber-50 px-5 py-4">
-      <p className="text-sm font-medium text-amber-900">Copy this key now. It will not be shown again.</p>
+      <p className="text-sm font-medium text-amber-900">{tr("Copy this key now. It will not be shown again.")}</p>
       <code className="block break-all rounded bg-white px-3 py-2 font-mono text-sm text-slate-900">{secret}</code>
       <div className="flex gap-2">
         <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(secret)}>
-          Copy
+          {tr("Copy")}
         </Button>
         <Button variant="ghost" onClick={onDone}>
-          I have stored it
+          {tr("I have stored it")}
         </Button>
       </div>
     </div>
@@ -91,7 +92,7 @@ function CreateKey({ organizations, onIssued }: { organizations: Organization[];
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-5">
       <div>
-        <Label htmlFor="k-org">Organization</Label>
+        <Label htmlFor="k-org">{tr("Organization")}</Label>
         <Select id="k-org" value={org} onChange={(e) => setOrg(e.target.value)}>
           {organizations.map((o) => (
             <option key={o.id} value={o.id}>
@@ -105,18 +106,18 @@ function CreateKey({ organizations, onIssued }: { organizations: Organization[];
         <Input id="k-name" value={name} onChange={(e) => setName(e.target.value)} minLength={3} required />
       </div>
       <div>
-        <Label htmlFor="k-data">Data</Label>
+        <Label htmlFor="k-data">{tr("Data")}</Label>
         <Select id="k-data" value={synthetic} onChange={(e) => setSynthetic(e.target.value)}>
-          <option value="true">Synthetic</option>
-          <option value="false">Real</option>
+          <option value="true">{tr("Synthetic")}</option>
+          <option value="false">{tr("Real")}</option>
         </Select>
       </div>
       <div>
-        <Label htmlFor="k-limit">Requests / minute</Label>
+        <Label htmlFor="k-limit">{tr("Requests / minute")}</Label>
         <Input id="k-limit" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value.replace(/\D/g, ""))} required />
       </div>
       <fieldset className="md:col-span-4">
-        <legend className="mb-1 text-xs font-medium text-slate-600">Scopes</legend>
+        <legend className="mb-1 text-xs font-medium text-slate-600">{tr("Scopes")}</legend>
         <div className="flex flex-wrap gap-4">
           {SCOPES.map((s) => (
             <label key={s} className="inline-flex items-center gap-2 text-sm text-slate-700">
@@ -132,7 +133,7 @@ function CreateKey({ organizations, onIssued }: { organizations: Organization[];
       </fieldset>
       <div className="flex items-end">
         <Button type="submit" disabled={create.isPending || scopes.length === 0}>
-          Create key
+          {tr("Create key")}
         </Button>
       </div>
       {create.error ? (
@@ -150,7 +151,7 @@ function UsagePanel({ keyId }: { keyId: string }) {
   return (
     <div className="bg-slate-50 px-5 py-3">
       <Table head={["Day", "Endpoint", "Status", "Requests", "Avg latency"]}>
-        {rows.length === 0 ? <EmptyRow colSpan={5}>No requests in the last 30 days.</EmptyRow> : null}
+        {rows.length === 0 ? <EmptyRow colSpan={5}>{tr("No requests in the last 30 days.")}</EmptyRow> : null}
         {rows.map((u) => (
           <tr key={`${u.day}-${u.endpoint}-${u.status_class}`}>
             <Td>{u.day}</Td>
@@ -184,15 +185,15 @@ export default function ApiKeysPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex items-baseline justify-between">
-        <h1 className="text-xl font-semibold text-slate-900">API management</h1>
+        <h1 className="text-xl font-semibold text-slate-900">{tr("API management")}</h1>
         <a href="/api/public/docs" className="text-sm font-medium text-emerald-700 hover:underline" target="_blank" rel="noreferrer">
-          EduAPI documentation
+          {tr("EduAPI documentation")}
         </a>
       </div>
       <Card>
         <CardHeader
-          title="API keys"
-          description="Keys read aggregates of one organization and one data kind. Cells under 20 learners are excluded and counts rounded to 5. Rotation keeps the old key working for 24 hours."
+          title={tr("API keys")}
+          description={tr("Keys read aggregates of one organization and one data kind. Cells under 20 learners are excluded and counts rounded to 5. Rotation keeps the old key working for 24 hours.")}
         />
         {secret ? <IssuedSecret secret={secret} onDone={() => setSecret(null)} /> : null}
         <CreateKey organizations={orgs.data ?? []} onIssued={setSecret} />
@@ -202,7 +203,7 @@ export default function ApiKeysPage() {
           </div>
         ) : (
           <Table head={["Key", "Organization", "Scopes", "Limit", "Status", "Last used", "Expires", ""]}>
-            {keys.data?.length === 0 ? <EmptyRow colSpan={8}>No API keys.</EmptyRow> : null}
+            {keys.data?.length === 0 ? <EmptyRow colSpan={8}>{tr("No API keys.")}</EmptyRow> : null}
             {keys.data?.flatMap((k) => {
               const state = keyState(k);
               const rows = [
@@ -226,15 +227,15 @@ export default function ApiKeysPage() {
                   <Td className="whitespace-nowrap text-right">
                     <span className="inline-flex gap-2">
                       <Button variant="ghost" onClick={() => setOpen(open === k.id ? null : k.id)}>
-                        Usage
+                        {tr("Usage")}
                       </Button>
                       {!k.revoked_at ? (
                         <>
                           <Button variant="secondary" onClick={() => action.mutate({ id: k.id, kind: "rotate" })}>
-                            Rotate
+                            {tr("Rotate")}
                           </Button>
                           <Button variant="danger" onClick={() => action.mutate({ id: k.id, kind: "revoke" })}>
-                            Revoke
+                            {tr("Revoke")}
                           </Button>
                         </>
                       ) : null}

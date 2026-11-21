@@ -1,8 +1,9 @@
+import { tr } from "@/lib/i18n";
 export type ModelTask = "performance_prediction" | "question_calibration";
 
 export const MODEL_TASK_LABEL: Record<ModelTask, string> = {
-  performance_prediction: "Performance prediction",
-  question_calibration: "Question calibration (Rasch)",
+  performance_prediction: tr("Performance prediction"),
+  question_calibration: tr("Question calibration (Rasch)"),
 };
 
 export interface ModelVersion {

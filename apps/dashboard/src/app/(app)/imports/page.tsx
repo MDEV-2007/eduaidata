@@ -9,6 +9,7 @@ import { JobStatusBadge } from "@/components/job-status";
 import { ApiError, api } from "@/lib/api";
 import { formatDate } from "@/lib/session";
 import type { DataContract, DataSource, ImportJob } from "@/lib/types";
+import { tr } from "@/lib/i18n";
 
 const KEY = ["imports"] as const;
 
@@ -73,9 +74,9 @@ function UploadForm({ sources }: { sources: DataSource[] }) {
   return (
     <form onSubmit={onSubmit} className="grid grid-cols-1 gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-4">
       <div>
-        <Label htmlFor="u-source">Source</Label>
+        <Label htmlFor="u-source">{tr("Source")}</Label>
         <Select id="u-source" value={sourceId} onChange={(e) => { setSourceId(e.target.value); setContractId(""); }} required>
-          <option value="">Select…</option>
+          <option value="">{tr("Select…")}</option>
           {sources.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
@@ -85,9 +86,9 @@ function UploadForm({ sources }: { sources: DataSource[] }) {
         </Select>
       </div>
       <div>
-        <Label htmlFor="u-contract">Active contract</Label>
+        <Label htmlFor="u-contract">{tr("Active contract")}</Label>
         <Select id="u-contract" value={contractId} onChange={(e) => setContractId(e.target.value)} required disabled={!sourceId}>
-          <option value="">Select…</option>
+          <option value="">{tr("Select…")}</option>
           {active.map((c) => (
             <option key={c.id} value={c.id}>
               {c.dataset} v{c.version}
@@ -100,7 +101,7 @@ function UploadForm({ sources }: { sources: DataSource[] }) {
         <Input id="u-file" type="file" accept={`.${format}`} onChange={(e) => onFile(e.target.files?.[0] ?? null)} required disabled={!contract} />
       </div>
       <div>
-        <Label htmlFor="u-count">Declared record count</Label>
+        <Label htmlFor="u-count">{tr("Declared record count")}</Label>
         <Input id="u-count" inputMode="numeric" value={recordCount} onChange={(e) => setRecordCount(e.target.value.replace(/\D/g, ""))} required />
       </div>
       <div className="md:col-span-2">
@@ -109,7 +110,7 @@ function UploadForm({ sources }: { sources: DataSource[] }) {
       </div>
       <div className="flex items-end">
         <Button type="submit" disabled={upload.isPending || !sha || !recordCount}>
-          {upload.isPending ? "Uploading…" : "Upload"}
+          {upload.isPending ? tr("Uploading…") : "Upload"}
         </Button>
       </div>
       {upload.error ? (
@@ -132,9 +133,9 @@ export default function ImportsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <h1 className="text-xl font-semibold text-slate-900">Ingestion</h1>
+      <h1 className="text-xl font-semibold text-slate-900">{tr("Ingestion")}</h1>
       <Card>
-        <CardHeader title="Import jobs" description="Uploads are validated, privacy-checked and loaded by the worker." />
+        <CardHeader title={tr("Import jobs")} description={tr("Uploads are validated, privacy-checked and loaded by the worker.")} />
         <UploadForm sources={(sources.data ?? []).filter((s) => s.is_active)} />
         {jobs.error ? (
           <div className="p-5">
@@ -142,8 +143,8 @@ export default function ImportsPage() {
           </div>
         ) : (
           <Table head={["Created", "Source", "Dataset", "Status", "Accepted", "Rejected", ""]}>
-            {jobs.isPending ? <EmptyRow colSpan={7}>Loading…</EmptyRow> : null}
-            {jobs.data?.length === 0 ? <EmptyRow colSpan={7}>No imports yet.</EmptyRow> : null}
+            {jobs.isPending ? <EmptyRow colSpan={7}>{tr("Loading…")}</EmptyRow> : null}
+            {jobs.data?.length === 0 ? <EmptyRow colSpan={7}>{tr("No imports yet.")}</EmptyRow> : null}
             {jobs.data?.map((j) => (
               <tr key={j.id}>
                 <Td className="whitespace-nowrap">{formatDate(j.created_at)}</Td>
@@ -158,7 +159,7 @@ export default function ImportsPage() {
                 <Td>{j.rejected_rows?.toLocaleString() ?? "—"}</Td>
                 <Td className="text-right">
                   <Link href={detailHref("/imports", j.id)} className="text-sm font-medium text-emerald-700 hover:underline">
-                    Report
+                    {tr("Report")}
                   </Link>
                 </Td>
               </tr>
