@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import time
@@ -111,16 +112,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         try:
             yield
         finally:
-            flusher.cancel()
-            await app.state.usage_buffer.flush(app.state.db.sessionmaker)
-            if gauges is not None:
-                gauges.cancel()
-            await queue.close()
-            await limiter.close()
-            clickhouse_client = getattr(app.state, "clickhouse", None)
-            if clickhouse_client is not None:
-                await clickhouse_client.close()
-            await app.state.db.dispose()
+            await _shutdown(app, [flusher, gauges], queue, limiter)
 
     app = FastAPI(
         title="EduIntelligence API",
@@ -171,6 +163,32 @@ def _register_observability(app: FastAPI, settings: Settings) -> None:
         async def metrics() -> Response:
             # Internal only: nginx does not route /metrics; Prometheus scrapes api:8000.
             return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+async def _shutdown(
+    app: FastAPI, tasks: list[asyncio.Task[Any] | None], queue: Any, limiter: Any
+) -> None:
+    """Stop background tasks and close every client; each step runs even if an earlier one
+    fails, so nothing is left open."""
+    for task in tasks:
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
+    steps: list[tuple[str, Callable[[], Awaitable[Any]]]] = [
+        ("usage flush", lambda: app.state.usage_buffer.flush(app.state.db.sessionmaker)),
+        ("job queue", queue.close),
+        ("rate limiter", limiter.close),
+    ]
+    clickhouse_client = getattr(app.state, "clickhouse", None)
+    if clickhouse_client is not None:
+        steps.append(("clickhouse", clickhouse_client.close))
+    steps.append(("database", app.state.db.dispose))
+    for name, step in steps:
+        try:
+            await step()
+        except Exception:
+            logger.exception("shutdown: %s failed", name)
 
 
 async def _flush_usage(app: FastAPI) -> None:
