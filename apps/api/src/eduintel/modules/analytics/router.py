@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import uuid
@@ -21,11 +22,19 @@ router = APIRouter(prefix="/analytics", tags=["analytics"])
 ExportView = Literal["subjects", "topics", "questions", "assessments", "trends"]
 
 
+_clickhouse_lock = asyncio.Lock()
+
+
 async def get_clickhouse(request: Request, settings: SettingsDep) -> Any:
     client = getattr(request.app.state, "clickhouse", None)
     if client is None:
-        client = await get_async_client(settings)
-        request.app.state.clickhouse = client
+        # One shared client per app: concurrent first requests must not each open one
+        # (only the last would be stored and closed at shutdown).
+        async with _clickhouse_lock:
+            client = getattr(request.app.state, "clickhouse", None)
+            if client is None:
+                client = await get_async_client(settings)
+                request.app.state.clickhouse = client
     return client
 
 

@@ -52,6 +52,15 @@ async def startup(ctx: dict[str, Any]) -> None:
     init_sentry(_settings, "worker")
     if _settings.metrics_enabled:
         start_http_server(9101)  # scraped by Prometheus on the private network
+    try:
+        await _open_resources(ctx)
+    except BaseException:
+        # arq does not call on_shutdown when on_startup fails: release what was opened.
+        await _close_resources(ctx)
+        raise
+
+
+async def _open_resources(ctx: dict[str, Any]) -> None:
     db = Database(_settings.database_url.get_secret_value())
     ctx["db"] = db
     ctx["queue"] = ArqJobQueue(_settings.redis_url.get_secret_value())
@@ -83,24 +92,48 @@ async def startup(ctx: dict[str, Any]) -> None:
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
-    ctx["heartbeat_task"].cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await ctx["heartbeat_task"]
-    sessionmaker = ctx["db"].sessionmaker
-    try:
-        interrupted = await jobs.interrupt_worker_runs(sessionmaker, ctx["worker_id"])
-        await jobs.worker_stopped(sessionmaker, ctx["worker_id"])
-        await jobs.record_event(
-            sessionmaker,
-            "info",
-            "worker",
-            "worker.stopped",
-            details={"worker_id": ctx["worker_id"], "interrupted_runs": interrupted},
-        )
-    except Exception:
-        logger.exception("worker shutdown bookkeeping failed")
-    await ctx["queue"].close()
-    await ctx["db"].dispose()
+    if "worker_id" in ctx and "db" in ctx:
+        sessionmaker = ctx["db"].sessionmaker
+        try:
+            interrupted = await jobs.interrupt_worker_runs(sessionmaker, ctx["worker_id"])
+            await jobs.worker_stopped(sessionmaker, ctx["worker_id"])
+            await jobs.record_event(
+                sessionmaker,
+                "info",
+                "worker",
+                "worker.stopped",
+                details={"worker_id": ctx["worker_id"], "interrupted_runs": interrupted},
+            )
+        except Exception:
+            logger.exception("worker shutdown bookkeeping failed")
+    await _close_resources(ctx)
+
+
+async def _close_resources(ctx: dict[str, Any]) -> None:
+    """Close everything startup opened, each step independent of the others' failures."""
+    task = ctx.pop("heartbeat_task", None)
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError, Exception):
+            await task
+    deps = ctx.get("deps")
+    closers: list[tuple[str, Any]] = [
+        ("clickhouse", getattr(deps, "clickhouse", None)),
+        ("queue", ctx.get("queue")),
+    ]
+    for name, resource in closers:
+        if resource is None:
+            continue
+        try:
+            await resource.close()
+        except Exception:
+            logger.exception("worker shutdown: closing %s failed", name)
+    db = ctx.get("db")
+    if db is not None:
+        try:
+            await db.dispose()
+        except Exception:
+            logger.exception("worker shutdown: disposing database failed")
 
 
 async def process_import_task(ctx: dict[str, Any], job_id: str) -> None:
